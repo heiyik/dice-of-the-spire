@@ -1,4 +1,4 @@
-import type { ElementType, LastPlayedSummary } from '../engine/types';
+import type { ElementType, EnemyActionEvent, LastPlayedSummary } from '../engine/types';
 import { escapeHtml } from './i18n';
 
 const ELEMENT_COLOR: Record<ElementType | 'physical', { stroke: string; glow: string }> = {
@@ -55,6 +55,19 @@ function buildSlashSvg(kind: ElementType | 'physical', variant: number): string 
     <svg viewBox="0 0 120 120" class="vfx-slash-svg vfx-physical">
       <path d="${reverse ? 'M98 20 L22 100' : 'M20 22 L98 98'}" stroke="${pal.glow}" stroke-width="13" stroke-linecap="round" opacity="0.55"/>
       <path d="${reverse ? 'M98 20 L22 100' : 'M20 22 L98 98'}" stroke="#ffffff" stroke-width="6" stroke-linecap="round"/>
+    </svg>
+  `;
+}
+
+function buildEnemyClawSvg(variant: number): string {
+  const flip = variant % 2 === 1;
+  return `
+    <svg viewBox="0 0 120 120" class="vfx-slash-svg">
+      <g ${flip ? 'transform="scale(-1,1) translate(-120,0)"' : ''}>
+        <path d="M22 22 L96 84" stroke="#ef4444" stroke-width="10" stroke-linecap="round" opacity="0.72"/>
+        <path d="M36 16 L104 72" stroke="#fca5a5" stroke-width="6" stroke-linecap="round"/>
+        <path d="M16 40 L82 100" stroke="#dc2626" stroke-width="7" stroke-linecap="round"/>
+      </g>
     </svg>
   `;
 }
@@ -177,3 +190,149 @@ export function playEnemyHitVfx(stageRoot: HTMLElement, damage: number): void {
     vignette.remove();
   }, 460);
 }
+
+export function playEnemyTurnVfx(stageRoot: HTMLElement, actions: EnemyActionEvent[] | undefined): void {
+  if (!actions || actions.length === 0) return;
+  const stageRect = stageRoot.getBoundingClientRect();
+  if (stageRect.width <= 0 || stageRect.height <= 0) return;
+
+  const existing = stageRoot.querySelector('.vfx-layer.vfx-enemy-layer');
+  if (existing) existing.remove();
+
+  const layer = document.createElement('div');
+  layer.className = 'vfx-layer vfx-enemy-layer';
+  stageRoot.appendChild(layer);
+
+  const playerBar = stageRoot.querySelector('#combat-player-bar') as HTMLElement | null;
+  const arenaEl = stageRoot.querySelector('#combat-arena') as HTMLElement | null;
+  const barRect = playerBar?.getBoundingClientRect();
+  const barX = barRect ? barRect.left - stageRect.left + barRect.width * 0.42 : stageRect.width * 0.5;
+  const barY = barRect ? barRect.top - stageRect.top + barRect.height * 0.5 : stageRect.height * 0.56;
+
+  let totalPlayerDmg = 0;
+
+  actions.forEach((ev, idx) => {
+    const delay = idx * 120;
+    window.setTimeout(() => {
+      if (!layer.isConnected) return;
+      const enemyEl = stageRoot.querySelector(
+        `[data-enemy-id="${CSS.escape(ev.enemyId)}"]`,
+      ) as HTMLElement | null;
+
+      if (enemyEl) {
+        enemyEl.classList.remove('enemy-lunge');
+        void enemyEl.offsetWidth;
+        enemyEl.classList.add('enemy-lunge');
+      }
+
+      const eRect = enemyEl?.getBoundingClientRect();
+      const ex = eRect ? eRect.left - stageRect.left + eRect.width * 0.5 : stageRect.width * 0.5;
+      const ey = eRect ? eRect.top - stageRect.top + eRect.height * 0.5 : stageRect.height * 0.25;
+
+      // Per-intent visual on enemy card / arena
+      if (ev.intentType === 'shield' && ev.shieldGained > 0) {
+        const dome = document.createElement('div');
+        dome.className = 'vfx-enemy-shield';
+        dome.style.left = `${ex}px`;
+        dome.style.top = `${ey}px`;
+        layer.appendChild(dome);
+
+        const shieldTxt = document.createElement('div');
+        shieldTxt.className = 'vfx-shield-block-float';
+        shieldTxt.style.left = `${ex}px`;
+        shieldTxt.style.top = `${Math.max(10, ey - 14)}px`;
+        shieldTxt.textContent = `+${ev.shieldGained} 🛡`;
+        layer.appendChild(shieldTxt);
+      }
+
+      if (ev.intentType === 'buff_attack' && ev.buffValue > 0) {
+        const aura = document.createElement('div');
+        aura.className = 'vfx-enemy-buff';
+        aura.style.left = `${ex}px`;
+        aura.style.top = `${ey}px`;
+        layer.appendChild(aura);
+
+        const buffTxt = document.createElement('div');
+        buffTxt.className = 'vfx-dmg-float';
+        buffTxt.style.left = `${ex}px`;
+        buffTxt.style.top = `${Math.max(10, ey - 18)}px`;
+        buffTxt.textContent = `+${ev.buffValue} ⚔`;
+        layer.appendChild(buffTxt);
+      }
+
+      if (ev.intentType === 'debuff_weak' || ev.appliedWeak) {
+        const hex = document.createElement('div');
+        hex.className = 'vfx-enemy-hex';
+        hex.style.left = `${barX}px`;
+        hex.style.top = `${barY}px`;
+        layer.appendChild(hex);
+      }
+
+      if (ev.intentType === 'summon_totem' && arenaEl) {
+        const aRect = arenaEl.getBoundingClientRect();
+        const portal = document.createElement('div');
+        portal.className = 'vfx-enemy-summon';
+        portal.style.left = `${aRect.left - stageRect.left + aRect.width * 0.62}px`;
+        portal.style.top = `${aRect.top - stageRect.top + aRect.height * 0.5}px`;
+        layer.appendChild(portal);
+      }
+
+      const dealtAnyHit = ev.damageToPlayer > 0 || ev.blockedByShield > 0;
+      if (dealtAnyHit || ev.intentType === 'attack' || ev.intentType === 'multi_attack') {
+        const claw = document.createElement('div');
+        claw.className = 'vfx-enemy-slash';
+        claw.style.left = `${barX}px`;
+        claw.style.top = `${barY}px`;
+        claw.innerHTML = buildEnemyClawSvg(idx);
+        layer.appendChild(claw);
+
+        if (ev.hits >= 2) {
+          window.setTimeout(() => {
+            if (!layer.isConnected) return;
+            const claw2 = document.createElement('div');
+            claw2.className = 'vfx-enemy-slash';
+            claw2.style.left = `${barX + 18}px`;
+            claw2.style.top = `${barY}px`;
+            claw2.innerHTML = buildEnemyClawSvg(idx + 1);
+            layer.appendChild(claw2);
+          }, 125);
+        }
+
+        if (playerBar) {
+          playerBar.classList.remove('player-bar-hit');
+          void playerBar.offsetWidth;
+          playerBar.classList.add('player-bar-hit');
+        }
+
+        if (ev.blockedByShield > 0) {
+          const blk = document.createElement('div');
+          blk.className = 'vfx-shield-block-float';
+          blk.style.left = `${barX - 42}px`;
+          blk.style.top = `${Math.max(10, barY - 14)}px`;
+          blk.textContent = `🛡 -${ev.blockedByShield}`;
+          layer.appendChild(blk);
+        }
+        if (ev.damageToPlayer > 0) {
+          const pop = document.createElement('div');
+          pop.className = 'vfx-dmg-float';
+          pop.style.color = '#fca5a5';
+          pop.style.left = `${barX + 36}px`;
+          pop.style.top = `${Math.max(10, barY - 14)}px`;
+          pop.textContent = `-${ev.damageToPlayer} HP`;
+          layer.appendChild(pop);
+        }
+      }
+    }, delay);
+
+    totalPlayerDmg += ev.damageToPlayer;
+  });
+
+  if (totalPlayerDmg > 0) {
+    playEnemyHitVfx(stageRoot, totalPlayerDmg);
+  }
+
+  window.setTimeout(() => {
+    layer.remove();
+  }, 850);
+}
+

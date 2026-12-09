@@ -10,6 +10,7 @@ import { evaluateHand,                  } from './pokerEvaluator.js';
       
           
               
+                   
              
                 
                        
@@ -151,6 +152,8 @@ export function startCombat(
     virtualDie: null,
     selectedDiceIndices: [],
     lastPlayedIndices: [],
+    lastComboHandType: null,
+    comboStreak: 0,
     playerWeakTurns: 0,
     handPlayedThisTurn: false,
     activeTurnInfusedElements: [],
@@ -160,6 +163,7 @@ export function startCombat(
     combatLog: [makeLog('log.combat_start', { stage })],
     goldEarnedInCombat: 0,
     lastEnemyDamageToPlayer: 0,
+    lastEnemyActions: [],
   };
 
   return {
@@ -291,6 +295,8 @@ export function previewSelectedHand(
     nextElementalDamageMult: run.combat.nextElementalDamageMult,
     enemies: run.combat.enemies,
     selectedEnemyId,
+    lastComboHandType: run.combat.lastComboHandType,
+    comboStreak: run.combat.comboStreak,
   };
 
   return evaluateHand(faces, ctx, run.combat.preferredHandOverride);
@@ -559,7 +565,10 @@ export function resolvePlayerAttackStep(
   combat.enemies = enemies;
   combat.lastPlayedIndices = playedIndices;
   combat.selectedDiceIndices = [];
+  combat.lastComboHandType = evalResult.handType;
+  combat.comboStreak = evalResult.comboStreakApplied;
   combat.lastEnemyDamageToPlayer = 0;
+  combat.lastEnemyActions = [];
   combat.lastPlayedSummary = {
     eventId: vfxEventCounter,
     handType: evalResult.handType,
@@ -617,6 +626,7 @@ export function resolveEnemyTurnStep(run          , rng               = Math.ran
 
   const nextEnemies               = [];
   const summoned               = [];
+  const enemyActions                     = [];
 
   for (const enemy of combat.enemies) {
     if (enemy.hp <= 0) {
@@ -632,10 +642,20 @@ export function resolveEnemyTurnStep(run          , rng               = Math.ran
       const weakFactor = updated.weakTurns > 0 ? 0.75 : 1;
       const calcAtk = (base        ) => Math.max(1, Math.round((base + updated.attackBonus) * weakFactor));
 
+      let actionDmgToHp = 0;
+      let actionBlocked = 0;
+      let actionHits = 1;
+      let actionShieldGained = 0;
+      let actionBuffVal = 0;
+      let actionAppliedWeak = false;
+      let actionSummoned = false;
+
       const applyHitToPlayer = (dmg        ) => {
         const absorbed = Math.min(nextRun.shield, dmg);
+        actionBlocked += absorbed;
         nextRun.shield -= absorbed;
         const leftover = dmg - absorbed;
+        actionDmgToHp += leftover;
         nextRun.hp = Math.max(0, nextRun.hp - leftover);
       };
 
@@ -646,21 +666,25 @@ export function resolveEnemyTurnStep(run          , rng               = Math.ran
         }
         case 'multi_attack': {
           const hits = intent.hits ?? 2;
+          actionHits = hits;
           for (let h = 0; h < hits; h += 1) {
             applyHitToPlayer(calcAtk(intent.value));
           }
           break;
         }
         case 'shield': {
-          updated.shield += intent.shieldValue ?? 10;
+          actionShieldGained = intent.shieldValue ?? 10;
+          updated.shield += actionShieldGained;
           if (intent.value > 0) applyHitToPlayer(calcAtk(intent.value));
           break;
         }
         case 'buff_attack': {
+          actionBuffVal = intent.value;
           updated.attackBonus += intent.value;
           break;
         }
         case 'debuff_weak': {
+          actionAppliedWeak = true;
           combat.playerWeakTurns += 2;
           if (intent.value > 0) applyHitToPlayer(calcAtk(intent.value));
           break;
@@ -673,10 +697,23 @@ export function resolveEnemyTurnStep(run          , rng               = Math.ran
             const pick = totemIds[Math.floor(rng() * totemIds.length)];
             const scale = Math.pow(1.18, Math.max(0, combat.stage - 15));
             summoned.push(instantiateEnemy(pick, scale));
+            actionSummoned = true;
           }
           break;
         }
       }
+
+      enemyActions.push({
+        enemyId: enemy.id,
+        intentType: intent.type,
+        damageToPlayer: actionDmgToHp,
+        blockedByShield: actionBlocked,
+        hits: actionHits,
+        shieldGained: actionShieldGained,
+        buffValue: actionBuffVal,
+        appliedWeak: actionAppliedWeak,
+        summoned: actionSummoned,
+      });
     }
 
     const arch = ENEMY_ARCHETYPES[updated.templateId];
@@ -706,6 +743,7 @@ export function resolveEnemyTurnStep(run          , rng               = Math.ran
       ...combat,
       enemies: [...nextEnemies, ...summoned],
       lastEnemyDamageToPlayer: enemyDmgToPlayer,
+      lastEnemyActions: enemyActions,
     };
     return { ...nextRun, hp: 0, phase: 'defeat' };
   }
@@ -718,6 +756,12 @@ export function resolveEnemyTurnStep(run          , rng               = Math.ran
     }
   }
   if (nextRun.hp <= 0) {
+    nextRun.combat = {
+      ...combat,
+      enemies: [...nextEnemies, ...summoned],
+      lastEnemyDamageToPlayer: enemyDmgToPlayer,
+      lastEnemyActions: enemyActions,
+    };
     return { ...nextRun, hp: 0, phase: 'defeat' };
   }
 
@@ -765,6 +809,7 @@ export function resolveEnemyTurnStep(run          , rng               = Math.ran
     nextElementalDamageMult: 1,
     preferredHandOverride: null,
     lastEnemyDamageToPlayer: enemyDmgToPlayer,
+    lastEnemyActions: enemyActions,
   };
 
   return {

@@ -45,7 +45,8 @@ import type {
   SuitColor,
 } from './engine/types';
 import { toggleLocale } from './ui/i18n';
-import { playAttackVfx, playEnemyHitVfx } from './ui/vfxOverlay';
+import { renderStageBackgroundSvg } from './ui/stageBackgrounds';
+import { playAttackVfx, playEnemyTurnVfx } from './ui/vfxOverlay';
 import {
   renderCombatShellHtml,
   renderConsumableDetailModalHtml,
@@ -87,6 +88,7 @@ type ModalState =
 class GameApp {
   private root: HTMLElement;
   private rotateRoot!: HTMLElement;
+  private stageBg!: HTMLElement;
   private hudRoot!: HTMLElement;
   private stageBody!: HTMLElement;
   private modalRoot!: HTMLElement;
@@ -95,6 +97,7 @@ class GameApp {
   private savedRun: RunState | null = loadSavedRun();
   private run: RunState | null = null;
   private mountedPhase: string = '';
+  private lastBgSig = '';
 
   private rollVersion = 1;
   private customPulseVersion = 0;
@@ -122,6 +125,7 @@ class GameApp {
       <div class="viewport-shell">
         <div id="rotate-root"></div>
         <main class="game-stage">
+          <div id="stage-bg" class="stage-bg"></div>
           <header id="hud-root"></header>
           <div id="stage-body" class="stage-body"></div>
           <div id="modal-root"></div>
@@ -131,6 +135,7 @@ class GameApp {
     `;
 
     this.rotateRoot = document.getElementById('rotate-root')!;
+    this.stageBg = document.getElementById('stage-bg')!;
     this.hudRoot = document.getElementById('hud-root')!;
     this.stageBody = document.getElementById('stage-body')!;
     this.modalRoot = document.getElementById('modal-root')!;
@@ -336,16 +341,25 @@ class GameApp {
     this.render(forceShellRebuild);
   }
 
+  private updateStageBackground(act: 1 | 2 | 3, phase: RunState['phase'], isBoss: boolean) {
+    const sig = `${act}|${phase}|${isBoss ? 1 : 0}`;
+    if (this.lastBgSig !== sig) {
+      this.lastBgSig = sig;
+      this.stageBg.innerHTML = renderStageBackgroundSvg(act, phase, isBoss);
+    }
+  }
+
   private render(forceShellRebuild = false) {
     this.rotateRoot.innerHTML = renderRotateOverlayHtml(this.rotateDismissed);
     const muted = soundEngine.isMuted();
     const showFsHighlight = this.isTouchMobile() && !this.isFullscreen();
 
     if (!this.run) {
+      this.updateStageBackground(1, 'title', false);
       this.hudRoot.className = '';
       this.hudRoot.innerHTML = '';
       this.stageBody.className = '';
-      this.stageBody.style.cssText = 'flex:1;display:flex;flex-direction:column;min-height:0;';
+      this.stageBody.style.cssText = 'flex:1;display:flex;flex-direction:column;min-height:0;position:relative;z-index:2;';
 
       if (this.mountedPhase !== 'title' || forceShellRebuild) {
         this.destroy3DControllers();
@@ -361,6 +375,7 @@ class GameApp {
     }
 
     const run = this.run;
+    this.updateStageBackground(run.act, run.phase, Boolean(run.combat?.isBoss));
     this.hudRoot.className = 'top-hud';
     this.hudRoot.innerHTML = renderTopHudHtml(run, muted, showFsHighlight);
     this.stageBody.className = 'stage-body';
@@ -404,12 +419,12 @@ class GameApp {
 
     // Update phase bodies
     if (run.phase === 'combat' && run.combat) {
-      const { arenaHtml, badgesHtml, bottomHtml } = updateCombatPanelsHtml(
+      const { arenaHtml, playerBarHtml, bottomHtml } = updateCombatPanelsHtml(
         run,
         this.selectedEnemyId,
       );
       document.getElementById('combat-arena')!.innerHTML = arenaHtml;
-      document.getElementById('combat-turn-badges')!.innerHTML = badgesHtml;
+      document.getElementById('combat-player-bar')!.innerHTML = playerBarHtml;
       document.getElementById('combat-bottom')!.innerHTML = bottomHtml;
 
       const allDice = getAllCombatDice(run);
@@ -430,7 +445,7 @@ class GameApp {
         this.customPulseVersion,
       );
     } else if (run.phase === 'route_select') {
-      this.stageBody.innerHTML = renderRouteSelectHtml(run.stage, run.routeOptions);
+      this.stageBody.innerHTML = renderRouteSelectHtml(run);
     } else if (run.phase === 'shop' && run.shop) {
       this.stageBody.innerHTML = renderShopHtml(run);
     } else if (run.phase === 'rest') {
@@ -657,9 +672,15 @@ class GameApp {
             const afterEnemy = resolveEnemyTurnStep(this.run);
             this.rollVersion += 1;
             this.setRun(afterEnemy);
-            const hurtDmg = afterEnemy.combat?.lastEnemyDamageToPlayer ?? 0;
-            if (hurtDmg > 0) {
-              playEnemyHitVfx(this.stageBody, hurtDmg);
+            const actions = afterEnemy.combat?.lastEnemyActions ?? [];
+            playEnemyTurnVfx(this.stageBody, actions);
+
+            const dealtDmg = actions.some((a) => a.damageToPlayer > 0);
+            const shieldBlockedOrGained = actions.some((a) => a.blockedByShield > 0 || a.shieldGained > 0);
+            if (dealtDmg) {
+              soundEngine.attackHit();
+            } else if (shieldBlockedOrGained) {
+              soundEngine.shieldGain();
             } else if (afterEnemy.phase === 'combat') {
               soundEngine.diceRoll();
             }

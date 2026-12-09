@@ -593,7 +593,7 @@ export class CombatDice3DController {
     this.selected = new Set(selectedIndices);
 
     const count = dice.length;
-    const spacing = count >= 7 ? 1.54 : 1.72;
+    const spacing = count >= 7 ? 1.66 : 1.88;
 
     if (this.rigs.length !== count) {
       this.rigs = dice.map((_, i) => {
@@ -630,7 +630,7 @@ export class CombatDice3DController {
       };
       const rollNonce = roll.rollNonce ?? 1;
       rig.baseX = (i - (count - 1) / 2) * spacing;
-      rig.targetY = this.selected.has(i) ? 0.36 : 0;
+      rig.targetY = this.selected.has(i) ? 0.44 : 0;
 
       const sigParts           = [];
       for (let f = 0; f < 6; f += 1) {
@@ -685,13 +685,36 @@ export class CombatDice3DController {
       let bestDie = -1;
 
       for (const rig of this.rigs) {
-        const hit = intersectRayDie(ray.origin, ray.dir, [rig.curX, rig.curY, 0], rig.curQuat, 0.72);
+        const hit = intersectRayDie(ray.origin, ray.dir, [rig.curX, rig.curY, 0], rig.curQuat, 0.7);
         if (hit && hit.t < bestT) {
           bestT = hit.t;
           bestDie = rig.dieIndex;
         }
       }
-      return bestDie;
+      if (bestDie >= 0) return bestDie;
+
+      // Forgiving proximity fallback on dice plane for smaller 3D cubes
+      const spacing = this.dice.length >= 7 ? 1.66 : 1.88;
+      if (Math.abs(ray.dir[1]) > 1e-4) {
+        const tPlane = (0.12 - ray.origin[1]) / ray.dir[1];
+        if (tPlane > 0) {
+          const hitX = ray.origin[0] + ray.dir[0] * tPlane;
+          const hitZ = ray.origin[2] + ray.dir[2] * tPlane;
+          if (Math.abs(hitZ) <= 0.85) {
+            let closestDist = spacing * 0.42;
+            let closestIdx = -1;
+            for (const rig of this.rigs) {
+              const dx = Math.abs(hitX - rig.curX);
+              if (dx <= closestDist) {
+                closestDist = dx;
+                closestIdx = rig.dieIndex;
+              }
+            }
+            return closestIdx;
+          }
+        }
+      }
+      return -1;
     }
 
     if (this.dice.length > 0) {
@@ -815,14 +838,14 @@ export class CombatDice3DController {
       gl.useProgram(this.bundle.program);
 
       const aspect = Math.max(0.25, this.canvas.width / Math.max(1, this.canvas.height));
-      const vFov = (32 * Math.PI) / 180;
+      const vFov = (26 * Math.PI) / 180;
       const count = Math.max(1, this.dice.length);
-      const spacing = count >= 7 ? 1.54 : 1.72;
-      const halfSpanX = ((count - 1) * spacing) / 2 + 0.85;
-      const halfSpanY = 0.92;
+      const spacing = count >= 7 ? 1.66 : 1.88;
+      const halfSpanX = ((count - 1) * spacing) / 2 + 1.08;
+      const halfSpanY = 1.28;
       const distForHeight = halfSpanY / Math.tan(vFov / 2);
       const distForWidth = halfSpanX / (Math.tan(vFov / 2) * aspect);
-      const camDist = Math.max(distForHeight, distForWidth) * 1.12;
+      const camDist = Math.max(distForHeight, distForWidth) * 1.24;
       this.camPos = [0, camDist * 0.82, camDist * 0.56];
 
       const proj = mat4Perspective(vFov, aspect, 0.1, 40);

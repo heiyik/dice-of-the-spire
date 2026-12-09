@@ -9,8 +9,8 @@ import type {
   SuitColor,
 } from './types';
 
-export const SAVE_STORAGE_KEY = 'dice_spire_save_v2';
-export const SAVE_VERSION = 2;
+export const SAVE_STORAGE_KEY = 'dice_spire_save_v3';
+export const SAVE_VERSION = 3;
 
 export const MAX_STAGES = 15;
 export const MAX_EQUIPMENT_SLOTS = 3;
@@ -181,6 +181,19 @@ export const POKER_HAND_ORDER: PokerHandType[] = [
   'one_pair',
   'high_card',
 ];
+
+export const COMBO_STEP_BY_HAND: Record<PokerHandType, number> = {
+  high_card: 0.1,
+  one_pair: 0.15,
+  two_pair: 0.15,
+  three_of_a_kind: 0.25,
+  flush: 0.25,
+  straight: 0.25,
+  full_house: 0.25,
+  four_of_a_kind: 0.4,
+  straight_flush: 0.4,
+  five_of_a_kind: 0.4,
+};
 
 // 36 balanced starting faces: exact 9 Ruby, 9 Sapphire, 9 Emerald, 9 Topaz; each die covers 1..6 and all 4 colors (2+2+1+1)
 export const STARTING_DICE_SUIT_MATRIX: [SuitColor, SuitColor, SuitColor, SuitColor, SuitColor, SuitColor][] = [

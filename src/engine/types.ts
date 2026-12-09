@@ -135,11 +135,31 @@ export interface PokerHandDefinition {
   stunApplied: boolean;
 }
 
+export type EnemyIntentType =
+  | 'attack'
+  | 'multi_attack'
+  | 'shield'
+  | 'buff_attack'
+  | 'debuff_weak'
+  | 'summon_totem';
+
 export interface EnemyIntent {
-  type: 'attack' | 'multi_attack' | 'shield' | 'buff_attack' | 'debuff_weak' | 'summon_totem';
+  type: EnemyIntentType;
   value: number;
   hits?: number;
   shieldValue?: number;
+}
+
+export interface EnemyActionEvent {
+  enemyId: string;
+  intentType: EnemyIntentType;
+  damageToPlayer: number;
+  blockedByShield: number;
+  hits: number;
+  shieldGained: number;
+  buffValue: number;
+  appliedWeak: boolean;
+  summoned: boolean;
 }
 
 export interface EnemyState {
@@ -183,6 +203,8 @@ export interface HandEvaluation {
   scalingBonus: number;
   baseAoePenalty: number;
   totalMult: number;
+  comboStreakApplied: number;
+  comboMult: number;
   flatFaceDamage: number;
   shieldDamageBonus: number;
   resonanceBonus: number;
@@ -239,6 +261,8 @@ export interface CombatState {
   virtualDie: Die | null;
   selectedDiceIndices: number[];
   lastPlayedIndices: number[];
+  lastComboHandType: PokerHandType | null;
+  comboStreak: number;
   playerWeakTurns: number;
   handPlayedThisTurn: boolean;
   activeTurnInfusedElements: ElementType[];
@@ -249,6 +273,7 @@ export interface CombatState {
   goldEarnedInCombat: number;
   lastPlayedSummary?: LastPlayedSummary;
   lastEnemyDamageToPlayer?: number;
+  lastEnemyActions?: EnemyActionEvent[];
 }
 
 export interface CombatLogEntry {
@@ -264,6 +289,24 @@ export interface RouteOption {
   type: RouteNodeType;
   titleKey: string;
   descKey: string;
+}
+
+export interface ActMapNode {
+  id: string;
+  stage: number;
+  lane: 0 | 1 | 2;
+  type: RouteNodeType;
+  titleKey: string;
+  descKey: string;
+  nextIds: string[];
+}
+
+export interface ActMap {
+  act: 1 | 2 | 3;
+  startStage: number;
+  nodes: ActMapNode[];
+  visitedNodeIds: string[];
+  currentNodeId: string | null;
 }
 
 export interface CustomizeDraft {
@@ -341,6 +384,7 @@ export interface RunState {
   faceRewards: DieFace[];
   customizeDraft: CustomizeDraft | null;
   routeOptions: RouteOption[];
+  actMap: ActMap | null;
   shop: ShopState | null;
   event: EventState | null;
   pendingNodeType: RouteNodeType;

@@ -1,6 +1,7 @@
 import {
   ALL_SUITS,
   BASE_COUNTER_MULT,
+  COMBO_STEP_BY_HAND,
   ELEMENT_COUNTERS,
   POKER_HAND_ORDER,
   POKER_HANDS,
@@ -29,6 +30,8 @@ import {
                                   
                         
                                  
+                                           
+                       
  
 
 /**
@@ -276,7 +279,13 @@ function buildEvaluationForHand(
     }
   }
 
-  const totalMult = equipHandMult * faceMult * ctx.nextHandDamageMult * elementSpecificMult;
+  const isConsecutiveCombo = ctx.lastComboHandType === handType && (ctx.comboStreak ?? 0) >= 1;
+  const comboStreakApplied = isConsecutiveCombo ? (ctx.comboStreak ?? 0) + 1 : 1;
+  const comboMult = isConsecutiveCombo
+    ? Number((1 + (ctx.comboStreak ?? 0) * COMBO_STEP_BY_HAND[handType]).toFixed(2))
+    : 1;
+
+  const totalMult = equipHandMult * faceMult * ctx.nextHandDamageMult * elementSpecificMult * comboMult;
   const weakMult = ctx.playerWeakTurns > 0 ? 0.75 : 1;
   const nonElemMultApplied = hasElements ? 1 : nonElementalMult;
 
@@ -338,6 +347,8 @@ function buildEvaluationForHand(
     scalingBonus,
     baseAoePenalty,
     totalMult: Number(totalMult.toFixed(2)),
+    comboStreakApplied,
+    comboMult,
     flatFaceDamage,
     shieldDamageBonus,
     resonanceBonus,

@@ -300,3 +300,71 @@ test('supports 1-4 dice hands (High Card through Four of a Kind) with single-col
   assert.deepEqual(mixedPair.attackElements, []);
 });
 
+test('computes tiered consecutive same-hand combo multipliers and resets on different hand', () => {
+  const ctx = makeBaseCtx([makeEnemy('e1', 'undead', 200)]);
+
+  // high_card: +10% per consecutive stack (baseDamage=6)
+  const firstSlash = evaluateHand([makeFixedFace(1, 'ruby')], ctx).best;
+  assert.equal(firstSlash.comboStreakApplied, 1);
+  assert.equal(firstSlash.comboMult, 1);
+  assert.equal(firstSlash.totalEffectiveDamage, 6);
+
+  const secondSlash = evaluateHand([makeFixedFace(1, 'ruby')], {
+    ...ctx,
+    lastComboHandType: 'high_card',
+    comboStreak: 1,
+  }).best;
+  assert.equal(secondSlash.comboStreakApplied, 2);
+  assert.equal(secondSlash.comboMult, 1.1);
+
+  const thirdSlash = evaluateHand([makeFixedFace(1, 'ruby')], {
+    ...ctx,
+    lastComboHandType: 'high_card',
+    comboStreak: 2,
+  }).best;
+  assert.equal(thirdSlash.comboStreakApplied, 3);
+  assert.equal(thirdSlash.comboMult, 1.2);
+
+  // flush: +25% per consecutive stack
+  const rubyFlush = [1, 2, 4, 5, 6].map((r) => makeFixedFace(r as 1 | 2 | 4 | 5 | 6, 'ruby'));
+  const flush2 = evaluateHand(rubyFlush, {
+    ...ctx,
+    lastComboHandType: 'flush',
+    comboStreak: 1,
+  }).best;
+  assert.equal(flush2.comboStreakApplied, 2);
+  assert.equal(flush2.comboMult, 1.25);
+  assert.equal(flush2.totalEffectiveDamage, 19); // round(15 * 1.25)
+
+  const flush3 = evaluateHand(rubyFlush, {
+    ...ctx,
+    lastComboHandType: 'flush',
+    comboStreak: 2,
+  }).best;
+  assert.equal(flush3.comboStreakApplied, 3);
+  assert.equal(flush3.comboMult, 1.5);
+
+  // four_of_a_kind: +40% per consecutive stack
+  const quads2 = evaluateHand(
+    [makeFixedFace(6, 'ruby'), makeFixedFace(6, 'sapphire'), makeFixedFace(6, 'emerald'), makeFixedFace(6, 'topaz')],
+    {
+      ...ctx,
+      lastComboHandType: 'four_of_a_kind',
+      comboStreak: 1,
+    },
+  ).best;
+  assert.equal(quads2.handType, 'four_of_a_kind');
+  assert.equal(quads2.comboMult, 1.4);
+
+  // Switching hand resets streak back to 1
+  const switched = evaluateHand([makeFixedFace(3, 'ruby'), makeFixedFace(3, 'sapphire')], {
+    ...ctx,
+    lastComboHandType: 'flush',
+    comboStreak: 3,
+  }).best;
+  assert.equal(switched.handType, 'one_pair');
+  assert.equal(switched.comboStreakApplied, 1);
+  assert.equal(switched.comboMult, 1);
+});
+
+

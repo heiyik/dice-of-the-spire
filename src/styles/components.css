@@ -352,22 +352,22 @@
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-rows: auto 1fr auto;
-  gap: 0.35em;
+  grid-template-rows: auto auto minmax(5.2em, 1fr) auto;
+  gap: 0.28em;
 }
 
 .combat-arena {
   display: flex;
   align-items: stretch;
   justify-content: center;
-  gap: 0.7em;
-  padding: 0.1em 0.25em;
+  gap: 0.75em;
+  padding: 0.06em 0.25em;
 }
 
 .enemy-card {
   position: relative;
-  width: 17.8em;
-  padding: 0.55em 0.7em;
+  width: 20em;
+  padding: 0.55em 0.75em;
   border-radius: 10px;
   background: linear-gradient(175deg, rgba(44, 27, 17, 0.94), rgba(24, 15, 10, 0.97));
   border: 2px solid var(--brass-dark);
@@ -400,7 +400,7 @@
 .enemy-name {
   font-family: var(--font-serif);
   font-weight: 800;
-  font-size: 0.98em;
+  font-size: 1.04em;
   color: var(--parchment-light);
   white-space: nowrap;
   overflow: hidden;
@@ -408,7 +408,7 @@
 }
 
 .enemy-art-wrap {
-  height: 8.6em;
+  height: 10.6em;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -435,7 +435,7 @@
 
 .enemy-hp-track {
   position: relative;
-  height: 1.18em;
+  height: 1.2em;
   border-radius: 999px;
   background: rgba(12, 7, 4, 0.88);
   border: 1px solid rgba(255, 255, 255, 0.18);
@@ -480,24 +480,122 @@
   white-space: nowrap;
 }
 
-/* Enlarged Vertical Enemy Card on Mobile Landscape (no cramped strip below tray) */
+/* Dedicated Horizontal Player Status Bar (between Enemies & Dice Tray) */
+.player-status-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5em;
+  padding: 0.2em 0.65em;
+  border-radius: 8px;
+  background: linear-gradient(90deg, rgba(24, 14, 9, 0.72), rgba(44, 26, 16, 0.92), rgba(24, 14, 9, 0.72));
+  border: 1.5px solid rgba(199, 147, 59, 0.45);
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.player-status-bar::-webkit-scrollbar { display: none; }
+
+.player-turn-pill {
+  padding: 0.12em 0.5em;
+  border-radius: 999px;
+  background: rgba(15, 9, 5, 0.72);
+  border: 1px solid rgba(199, 147, 59, 0.4);
+  font-size: 0.76em;
+  font-weight: 800;
+  color: var(--brass-bright);
+  white-space: nowrap;
+}
+
+.player-hp-track {
+  position: relative;
+  width: clamp(11em, 28vw, 21em);
+  height: 1.32em;
+  border-radius: 999px;
+  background: rgba(15, 8, 5, 0.92);
+  border: 1.5px solid rgba(248, 113, 113, 0.55);
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.65);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.player-hp-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #991b1b 0%, #dc2626 55%, #ef4444 100%);
+  transition: width 0.25s ease;
+}
+
+.player-hp-text {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.82em;
+  font-weight: 900;
+  color: #fff5f5;
+  text-shadow: 0 1px 3px #000;
+  letter-spacing: 0.02em;
+}
+
+.player-shield-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2em;
+  padding: 0.14em 0.52em;
+  border-radius: 999px;
+  background: rgba(30, 64, 175, 0.85);
+  border: 1px solid #93c5fd;
+  color: #eff6ff;
+  font-size: 0.8em;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.combo-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2em;
+  padding: 0.14em 0.52em;
+  border-radius: 999px;
+  background: linear-gradient(135deg, rgba(217, 119, 6, 0.88), rgba(180, 35, 24, 0.88));
+  border: 1px solid #fde68a;
+  color: #fffbeb;
+  font-size: 0.76em;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.combo-pill.active-combo {
+  font-size: 0.74em;
+  box-shadow: 0 0 8px rgba(245, 158, 11, 0.45);
+}
+
+.hand-pattern-tag {
+  font-size: 0.8em;
+  font-weight: 700;
+  color: var(--ink-mid);
+  white-space: nowrap;
+}
+
+/* Even Larger Vertical Enemy Card & Compact Tray on Mobile Landscape */
 @media (max-height: 540px), (pointer: coarse) and (max-width: 1020px) {
   .enemy-card {
-    width: clamp(12.6em, 28.5vw, 16.5em);
-    padding: 0.34em 0.48em;
-    gap: 0.18em;
+    width: clamp(13.2em, 30vw, 18.5em);
+    padding: 0.32em 0.5em;
+    gap: 0.16em;
   }
   .enemy-name {
-    font-size: 0.88em;
+    font-size: 0.92em;
   }
   .enemy-art-wrap {
-    height: 5.7em;
+    height: 7em;
   }
   .enemy-hp-track {
-    height: 1.05em;
+    height: 1.06em;
   }
   .enemy-hp-text {
-    font-size: 0.74em;
+    font-size: 0.76em;
   }
   .enemy-footer {
     font-size: 0.74em;
@@ -507,11 +605,11 @@
 /* Middle 3D Dice Tray Area */
 .dice-tray-wrapper {
   position: relative;
-  min-height: 7.5em;
+  min-height: 5.2em;
   display: flex;
   flex-direction: column;
   border-radius: 10px;
-  background: radial-gradient(ellipse at center, rgba(24, 58, 42, 0.74) 0%, rgba(16, 36, 26, 0.9) 78%, rgba(20, 13, 9, 0.96) 100%);
+  background: radial-gradient(ellipse at center, rgba(24, 58, 42, 0.72) 0%, rgba(16, 36, 26, 0.88) 78%, rgba(20, 13, 9, 0.94) 100%);
   border: 2px solid var(--brass-dark);
   box-shadow: inset 0 0 28px rgba(0, 0, 0, 0.65);
   overflow: hidden;
@@ -532,7 +630,7 @@
 }
 
 .hand-preview-box {
-  padding: 0.36em 0.68em;
+  padding: 0.34em 0.68em;
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -1078,4 +1176,356 @@
   0%, 100% { transform: scale(1); }
   45% { transform: scale(1.16); }
 }
+
+/* === ENEMY ATTACK VFX === */
+.enemy-lunge {
+  animation: enemy-lunge-fwd 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes enemy-lunge-fwd {
+  0% { transform: translateY(0) scale(1); }
+  40% { transform: translateY(14px) scale(1.06); filter: brightness(1.3); }
+  100% { transform: translateY(0) scale(1); filter: brightness(1); }
+}
+
+.player-bar-hit {
+  animation: player-bar-shake 0.38s ease-out;
+}
+
+@keyframes player-bar-shake {
+  0% { transform: translateX(0); box-shadow: 0 0 0 rgba(239, 68, 68, 0); }
+  20% { transform: translateX(-8px); box-shadow: 0 0 18px rgba(239, 68, 68, 0.85); }
+  45% { transform: translateX(8px); }
+  72% { transform: translateX(-4px); }
+  100% { transform: translateX(0); box-shadow: none; }
+}
+
+.vfx-enemy-slash {
+  position: absolute;
+  width: 6.5em;
+  height: 6.5em;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.vfx-enemy-shield {
+  position: absolute;
+  width: 8em;
+  height: 8em;
+  border-radius: 50%;
+  transform: translate(-50%, -50%) scale(0.4);
+  border: 4px solid #60a5fa;
+  background: radial-gradient(circle, rgba(59, 130, 246, 0.35), rgba(59, 130, 246, 0));
+  animation: vfx-ring-burst 0.55s ease-out forwards;
+}
+
+.vfx-enemy-buff {
+  position: absolute;
+  width: 8em;
+  height: 8em;
+  border-radius: 50%;
+  transform: translate(-50%, -50%) scale(0.4);
+  border: 4px solid #f87171;
+  background: radial-gradient(circle, rgba(239, 68, 68, 0.38), rgba(239, 68, 68, 0));
+  animation: vfx-ring-burst 0.55s ease-out forwards;
+}
+
+.vfx-enemy-hex {
+  position: absolute;
+  width: 7em;
+  height: 7em;
+  border-radius: 50%;
+  transform: translate(-50%, -50%) scale(0.4);
+  border: 4px dashed #c084fc;
+  background: radial-gradient(circle, rgba(168, 85, 247, 0.42), rgba(168, 85, 247, 0));
+  animation: vfx-ring-burst 0.6s ease-out forwards;
+}
+
+.vfx-enemy-summon {
+  position: absolute;
+  width: 9em;
+  height: 9em;
+  border-radius: 50%;
+  transform: translate(-50%, -50%) scale(0.35);
+  border: 4px solid #facc15;
+  background: radial-gradient(circle, rgba(192, 132, 252, 0.45), rgba(250, 204, 21, 0));
+  animation: vfx-ring-burst 0.65s ease-out forwards;
+}
+
+@keyframes vfx-ring-burst {
+  0% { opacity: 0.95; transform: translate(-50%, -50%) scale(0.4); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.45); }
+}
+
+.vfx-shield-block-float {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-size: 1.28em;
+  color: #93c5fd;
+  text-shadow: 0 2px 6px #000;
+  white-space: nowrap;
+  animation: vfx-dmg-rise 0.68s ease-out forwards;
+}
+
+/* === ACT BRANCHING ROAD MAP === */
+.roadmap-screen {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.42em;
+  padding: 0.25em 0.5em;
+  overflow: hidden;
+}
+
+.roadmap-header {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.18em;
+  flex-shrink: 0;
+  text-align: center;
+}
+
+.roadmap-acts {
+  display: flex;
+  align-items: center;
+  gap: 0.45em;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.roadmap-act-pill {
+  padding: 0.12em 0.6em;
+  border-radius: 999px;
+  font-size: 0.72em;
+  font-weight: 700;
+  background: rgba(20, 12, 8, 0.72);
+  border: 1px solid rgba(199, 147, 59, 0.3);
+  color: #b79c78;
+}
+
+.roadmap-act-pill.active {
+  background: linear-gradient(180deg, var(--brass-bright), var(--brass-mid));
+  color: #211207;
+  border-color: #fff3c4;
+  font-weight: 800;
+}
+
+.roadmap-act-pill.done {
+  background: rgba(26, 139, 82, 0.35);
+  color: #bbf7d0;
+  border-color: #4ade80;
+}
+
+.roadmap-title {
+  font-family: var(--font-serif);
+  font-size: 1.32em;
+  color: var(--brass-bright);
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.65);
+}
+
+.roadmap-hint {
+  font-size: 0.76em;
+  color: #e4cfa9;
+}
+
+.roadmap-board {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 0.42em 0.55em;
+  overflow: hidden;
+}
+
+.roadmap-stage-headers {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.45em;
+  margin-bottom: 0.25em;
+  flex-shrink: 0;
+}
+
+.roadmap-stage-hd {
+  text-align: center;
+  font-size: 0.74em;
+  font-weight: 800;
+  color: #c8b08a;
+  padding: 0.14em 0.3em;
+  border-radius: 999px;
+  background: rgba(15, 9, 5, 0.65);
+  border: 1px solid rgba(199, 147, 59, 0.25);
+}
+
+.roadmap-stage-hd.next-stage {
+  background: rgba(217, 119, 6, 0.35);
+  border-color: var(--brass-bright);
+  color: #fef08a;
+}
+
+.roadmap-grid-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.roadmap-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.roadmap-edge {
+  fill: none;
+  stroke-width: 3;
+  vector-effect: non-scaling-stroke;
+}
+
+.roadmap-edge.future-edge {
+  stroke: rgba(199, 147, 59, 0.28);
+  stroke-dasharray: 6 5;
+}
+
+.roadmap-edge.visited-edge {
+  stroke: #f59e0b;
+  stroke-width: 3.5;
+  opacity: 0.85;
+}
+
+.roadmap-edge.active-edge {
+  stroke: #fde047;
+  stroke-width: 4;
+  opacity: 0.95;
+  animation: edge-pulse 1.5s ease-in-out infinite;
+}
+
+@keyframes edge-pulse {
+  0%, 100% { opacity: 0.65; }
+  50% { opacity: 1; }
+}
+
+.roadmap-cols {
+  position: relative;
+  z-index: 2;
+  height: 100%;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.45em;
+}
+
+.roadmap-col {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-around;
+  align-items: stretch;
+  min-height: 0;
+}
+
+.roadmap-node {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.14em;
+  padding: 0.38em 0.35em;
+  border-radius: 8px;
+  text-align: center;
+  min-width: 0;
+}
+
+.roadmap-node-top {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25em;
+  max-width: 100%;
+}
+
+.roadmap-node-icon {
+  font-size: 1.05em;
+  flex-shrink: 0;
+}
+
+.roadmap-node-title {
+  font-family: var(--font-serif);
+  font-size: 0.78em;
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.roadmap-node-desc {
+  font-size: 0.66em;
+  line-height: 1.25;
+  opacity: 0.88;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.roadmap-node-tag {
+  font-size: 0.65em;
+  font-weight: 700;
+  opacity: 0.85;
+}
+
+.roadmap-node.selectable {
+  background: linear-gradient(170deg, var(--parchment-light) 0%, var(--parchment-mid) 100%);
+  color: var(--ink-dark);
+  border: 2px solid var(--brass-bright);
+  box-shadow: 0 0 14px rgba(242, 203, 111, 0.52), 0 4px 10px rgba(0, 0, 0, 0.45);
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+
+.roadmap-node.selectable:hover {
+  transform: translateY(-2px) scale(1.03);
+  box-shadow: 0 0 18px rgba(253, 224, 71, 0.75);
+}
+
+.roadmap-node.selectable.node-danger {
+  background: linear-gradient(175deg, #c93b2b 0%, #7f1d1d 100%);
+  color: #fff5f5;
+  border-color: #fca5a5;
+}
+
+.roadmap-node.current {
+  background: rgba(180, 112, 24, 0.88);
+  color: #fffbeb;
+  border: 2px solid #fde047;
+  box-shadow: 0 0 12px rgba(253, 224, 71, 0.45);
+}
+
+.roadmap-node.visited {
+  background: rgba(24, 15, 10, 0.76);
+  color: #a89477;
+  border: 1.5px solid rgba(199, 147, 59, 0.4);
+}
+
+.roadmap-node.future {
+  background: rgba(34, 21, 14, 0.86);
+  color: #ebd9b8;
+  border: 1.5px dashed rgba(199, 147, 59, 0.42);
+}
+
+.roadmap-node.future.node-danger {
+  border-color: rgba(248, 113, 113, 0.55);
+  color: #fecaca;
+}
+
+@media (max-height: 460px) {
+  .roadmap-screen { gap: 0.24em; padding: 0.15em 0.3em; }
+  .roadmap-title { font-size: 1.05em; }
+  .roadmap-hint { display: none; }
+  .roadmap-board { padding: 0.25em 0.35em; }
+  .roadmap-node { padding: 0.22em 0.25em; }
+  .roadmap-node-desc { display: none; }
+}
+
 

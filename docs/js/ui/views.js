@@ -2,6 +2,7 @@ import {
   ALL_ELEMENTS,
   ALL_RANKS,
   ALL_SUITS,
+  COMBO_STEP_BY_HAND,
   MAX_EQUIPMENT_SLOTS,
 } from '../engine/constants.js';
 import {
@@ -143,10 +144,12 @@ export function renderTopHudHtml(run          , muted         , showFsHighlight 
     })
     .join('');
 
+  const hpPct = Math.max(0, Math.min(100, Math.round((run.hp / Math.max(1, run.maxHp)) * 100)));
+
   return `
     <div class="hud-group">
       <div class="hud-stat" title="${escapeHtml(actTitle)}"><span>🏰</span><span>${escapeHtml(stageLabel)}</span></div>
-      <div class="hud-stat hud-hp-stat" style="color:#fca5a5"><span>♥</span><span>${run.hp}/${run.maxHp}</span></div>
+      <div class="hud-stat hud-hp-stat" style="color:#fee2e2;border-color:rgba(248,113,113,0.55);background:linear-gradient(90deg, rgba(185,28,28,0.72) ${hpPct}%, rgba(15,9,5,0.72) ${hpPct}%)"><span>♥</span><span>${run.hp}/${run.maxHp}</span></div>
       ${run.shield > 0 ? `<div class="hud-stat hud-shield-stat" style="color:#93c5fd"><span>🛡</span><span>${run.shield}</span></div>` : ''}
       <div class="hud-stat hud-reroll-stat" title="${escapeHtml(t('common.rerolls'))}"><span>🎲</span><span>${run.rerollsLeft}/${maxRerolls}</span></div>
       <div class="hud-stat" style="color:#fde047"><span>🪙</span><span>${run.gold}g</span></div>
@@ -184,8 +187,8 @@ export function renderCombatShellHtml()         {
   return `
     <div class="combat-screen">
       <div id="combat-arena" class="combat-arena"></div>
+      <div id="combat-player-bar" class="player-status-bar"></div>
       <div class="dice-tray-wrapper">
-        <div id="combat-turn-badges" style="position:absolute;top:0.35em;left:0.6em;z-index:5;display:flex;gap:0.4em;align-items:center;pointer-events:none"></div>
         <div id="combat-3d-host" class="dice-scene-canvas"></div>
       </div>
       <div id="combat-bottom" class="combat-bottom-bar"></div>
@@ -195,7 +198,6 @@ export function renderCombatShellHtml()         {
 
 export function updateCombatPanelsHtml(run          , selectedEnemyId               ) {
   const combat = run.combat ;
-  const maxRerolls = getMaxRerolls(run.equipment);
   const livingEnemies = combat.enemies.filter((e) => e.hp > 0);
   const effectiveTargetId =
     livingEnemies.find((e) => e.id === selectedEnemyId)?.id ?? livingEnemies[0]?.id ?? null;
@@ -240,9 +242,30 @@ export function updateCombatPanelsHtml(run          , selectedEnemyId           
     })
     .join('');
 
-  const badgesHtml = `
-    <span class="hud-stat" style="font-size:0.76em">${escapeHtml(t('combat.turn', { turn: combat.turn }))}</span>
-    <span class="hud-stat hud-reroll-stat" style="font-size:0.76em">🎲 ${escapeHtml(t('combat.rerolls_run', { left: run.rerollsLeft, max: maxRerolls }))}</span>
+  const playerHpPct = Math.max(0, Math.min(100, (run.hp / Math.max(1, run.maxHp)) * 100));
+  const nextComboPct =
+    combat.lastComboHandType && combat.comboStreak >= 1
+      ? Math.round(COMBO_STEP_BY_HAND[combat.lastComboHandType] * 100)
+      : 0;
+
+  const playerBarHtml = `
+    <span class="player-turn-pill">${escapeHtml(t('combat.turn', { turn: combat.turn }))}</span>
+    <div class="player-hp-track">
+      <div class="player-hp-fill" style="width:${playerHpPct}%"></div>
+      <div class="player-hp-text">♥ ${escapeHtml(t('combat.player_hp_label'))} ${run.hp} / ${run.maxHp}</div>
+    </div>
+    ${run.shield > 0 ? `<span class="player-shield-pill">🛡 ${run.shield}</span>` : ''}
+    ${
+      combat.lastComboHandType && combat.comboStreak >= 1
+        ? `<span class="combo-pill">🔥 ${escapeHtml(
+            t('combat.combo_ready', {
+              streak: combat.comboStreak,
+              hand: t(`hand.${combat.lastComboHandType}`),
+              pct: nextComboPct,
+            }),
+          )}</span>`
+        : ''
+    }
     ${combat.playerWeakTurns > 0 ? `<span class="tier-badge tier-4">${escapeHtml(t('combat.weak_badge', { turns: combat.playerWeakTurns }))}</span>` : ''}
     ${combat.activeTurnInfusedElements.map((el) => `<span class="elem-pill elem-${el}">${ELEM_ICON[el]} ${escapeHtml(t(`elem.${el}`))}</span>`).join('')}
   `;
@@ -271,6 +294,8 @@ export function updateCombatPanelsHtml(run          , selectedEnemyId           
     previewInner = `
       <div class="hand-preview-main">
         <span class="hand-title">${escapeHtml(t(`hand.${b.handType}`))}</span>
+        <span class="hand-pattern-tag">(${escapeHtml(t(`hand.pattern.${b.handType}`))})</span>
+        ${b.comboMult > 1 ? `<span class="combo-pill active-combo">🔥 ${escapeHtml(t('combat.combo_badge', { streak: b.comboStreakApplied, mult: b.comboMult }))}</span>` : ''}
         <span class="preview-stat dmg">⚔ ${escapeHtml(t('combat.preview_damage', { dmg: b.totalEffectiveDamage }))}</span>
         <span class="preview-stat">${escapeHtml(b.isAoe ? t('combat.preview_aoe') : t('combat.preview_single'))}</span>
         ${b.isPiercing ? `<span class="preview-stat">${escapeHtml(t('combat.preview_pierce'))}</span>` : ''}
@@ -296,7 +321,7 @@ export function updateCombatPanelsHtml(run          , selectedEnemyId           
     </div>
   `;
 
-  return { arenaHtml, badgesHtml, bottomHtml };
+  return { arenaHtml, playerBarHtml, bottomHtml };
 }
 
 export function renderFaceRewardHtml(choices           )         {
@@ -445,31 +470,185 @@ export function updateCustomizePanelsHtml(draft                ) {
   return { tabsHtml, rightHtml, hintText: t('custom.hint') };
 }
 
-export function renderRouteSelectHtml(stage        , options               )         {
-  return `
-    <div class="choice-screen">
-      <div style="text-align:center">
-        <div style="font-size:0.82em;color:var(--brass-mid);font-weight:700">Stage ${stage} → ${stage + 1}</div>
-        <h2 style="font-family:var(--font-serif);font-size:1.55em;color:var(--brass-bright)">${escapeHtml(t('route.title'))}</h2>
-      </div>
-      <div class="choice-cards-row ${options.length === 1 ? 'single-card' : ''}">
-        ${options
-          .map(
-            (opt) => `
-          <div class="parchment-panel choice-card">
-            <div style="display:flex;flex-direction:column;gap:0.5em">
-              <div style="font-size:2.2em;text-align:center">${ROUTE_ICON[opt.type]}</div>
-              <h3 style="font-family:var(--font-serif);font-size:1.15em;text-align:center">${escapeHtml(t(opt.titleKey))}</h3>
-              <p style="font-size:0.88em;line-height:1.45;color:var(--ink-mid);text-align:center">${escapeHtml(t(opt.descKey))}</p>
+export function renderRouteSelectHtml(run          )         {
+  const options = run.routeOptions;
+  const actMap = run.actMap;
+
+  if (!actMap) {
+    return `
+      <div class="choice-screen">
+        <div style="text-align:center">
+          <div style="font-size:0.82em;color:var(--brass-mid);font-weight:700">Stage ${run.stage} → ${run.stage + 1}</div>
+          <h2 style="font-family:var(--font-serif);font-size:1.55em;color:var(--brass-bright)">${escapeHtml(t('route.title'))}</h2>
+        </div>
+        <div class="choice-cards-row ${options.length === 1 ? 'single-card' : ''}">
+          ${options
+            .map(
+              (opt) => `
+            <div class="parchment-panel choice-card">
+              <div style="display:flex;flex-direction:column;gap:0.5em">
+                <div style="font-size:2.2em;text-align:center">${ROUTE_ICON[opt.type]}</div>
+                <h3 style="font-family:var(--font-serif);font-size:1.15em;text-align:center">${escapeHtml(t(opt.titleKey))}</h3>
+                <p style="font-size:0.88em;line-height:1.45;color:var(--ink-mid);text-align:center">${escapeHtml(t(opt.descKey))}</p>
+              </div>
+              <button class="${opt.type === 'boss' || opt.type === 'elite' ? 'crimson-btn' : 'brass-btn'}" data-route-id="${escapeHtml(opt.id)}">
+                ${escapeHtml(t('common.continue'))} →
+              </button>
             </div>
-            <button class="${opt.type === 'boss' || opt.type === 'elite' ? 'crimson-btn' : 'brass-btn'}" data-route-id="${escapeHtml(opt.id)}">
-              ${escapeHtml(t('common.continue'))} →
-            </button>
-          </div>
-        `,
-          )
-          .join('')}
+          `,
+            )
+            .join('')}
+        </div>
       </div>
+    `;
+  }
+
+  const nextStage = run.stage + 1;
+  const selectableMap = new Map(options.map((o) => [o.id, o]));
+  const visitedSet = new Set(actMap.visitedNodeIds);
+
+  const stageCols = Array.from({ length: 5 }, (_, cIdx) => {
+    const stage = actMap.startStage + cIdx;
+    const nodes = actMap.nodes
+      .filter((n) => n.stage === stage)
+      .sort((a, b) => a.lane - b.lane);
+    return { col: cIdx, stage, nodes };
+  });
+
+  const coordsMap = new Map                                  ();
+  for (const colObj of stageCols) {
+    const x = 100 + colObj.col * 200;
+    const count = colObj.nodes.length;
+    for (const node of colObj.nodes) {
+      const y = count <= 1 ? 150 : 50 + node.lane * 100;
+      coordsMap.set(node.id, { x, y });
+    }
+  }
+
+  const edgesSvg           = [];
+  for (const node of actMap.nodes) {
+    const from = coordsMap.get(node.id);
+    if (!from) continue;
+    for (const nextId of node.nextIds) {
+      const to = coordsMap.get(nextId);
+      if (!to) continue;
+      const isVisitedEdge = visitedSet.has(node.id) && visitedSet.has(nextId);
+      const isActiveEdge = node.id === actMap.currentNodeId && selectableMap.has(nextId);
+      const cls = isActiveEdge ? 'active-edge' : isVisitedEdge ? 'visited-edge' : 'future-edge';
+      const cx = (from.x + to.x) * 0.5;
+      edgesSvg.push(
+        `<path class="roadmap-edge ${cls}" d="M${from.x} ${from.y} C${cx} ${from.y}, ${cx} ${to.y}, ${to.x} ${to.y}" />`,
+      );
+    }
+  }
+
+  const headersHtml = stageCols
+    .map((colObj) => {
+      const isNextCol = colObj.stage === nextStage;
+      return `<div class="roadmap-stage-hd ${isNextCol ? 'next-stage' : ''}">${escapeHtml(t('roadmap.stage_col', { stage: colObj.stage }))}</div>`;
+    })
+    .join('');
+
+  const colsHtml = stageCols
+    .map((colObj) => {
+      const nodesHtml = colObj.nodes
+        .map((node) => {
+          const isSelectable = selectableMap.has(node.id);
+          const isCurrent = actMap.currentNodeId === node.id;
+          const isVisited = visitedSet.has(node.id);
+          const icon = ROUTE_ICON[node.type];
+          const title = t(node.titleKey);
+          const desc = t(node.descKey);
+          const dangerCls = node.type === 'boss' || node.type === 'elite' ? 'node-danger' : '';
+
+          if (isSelectable) {
+            return `
+              <button class="roadmap-node selectable ${dangerCls}" data-route-id="${escapeHtml(node.id)}">
+                <div class="roadmap-node-top">
+                  <span class="roadmap-node-icon">${icon}</span>
+                  <span class="roadmap-node-title">${escapeHtml(title)}</span>
+                </div>
+                <div class="roadmap-node-desc">${escapeHtml(desc)}</div>
+              </button>
+            `;
+          }
+
+          if (isCurrent) {
+            return `
+              <div class="roadmap-node current ${dangerCls}">
+                <div class="roadmap-node-top">
+                  <span class="roadmap-node-icon">📍</span>
+                  <span class="roadmap-node-title">${escapeHtml(title)}</span>
+                </div>
+                <div class="roadmap-node-tag">${icon}</div>
+              </div>
+            `;
+          }
+
+          if (isVisited) {
+            return `
+              <div class="roadmap-node visited">
+                <div class="roadmap-node-top">
+                  <span class="roadmap-node-icon">✓</span>
+                  <span class="roadmap-node-title">${escapeHtml(title)}</span>
+                </div>
+                <div class="roadmap-node-tag">${escapeHtml(t('roadmap.visited'))}</div>
+              </div>
+            `;
+          }
+
+          return `
+            <div class="roadmap-node future ${dangerCls}">
+              <div class="roadmap-node-top">
+                <span class="roadmap-node-icon">${icon}</span>
+                <span class="roadmap-node-title">${escapeHtml(title)}</span>
+              </div>
+            </div>
+          `;
+        })
+        .join('');
+
+      return `<div class="roadmap-col">${nodesHtml}</div>`;
+    })
+    .join('');
+
+  const unmappedOpts = options.filter((o) => !actMap.nodes.some((n) => n.id === o.id));
+  const fallbackHtml =
+    unmappedOpts.length > 0
+      ? `<div style="display:flex;gap:0.5em;justify-content:center;flex-wrap:wrap">
+           ${unmappedOpts
+             .map(
+               (o) =>
+                 `<button class="brass-btn" data-route-id="${escapeHtml(o.id)}">${ROUTE_ICON[o.type]} ${escapeHtml(t(o.titleKey))}</button>`,
+             )
+             .join('')}
+         </div>`
+      : '';
+
+  return `
+    <div class="roadmap-screen">
+      <div class="roadmap-header">
+        <div class="roadmap-acts">
+          ${([1, 2, 3]         )
+            .map(
+              (a) =>
+                `<span class="roadmap-act-pill ${run.act === a ? 'active' : run.act > a ? 'done' : ''}">${escapeHtml(t(`common.act${a}`))}</span>`,
+            )
+            .join('')}
+        </div>
+        <h2 class="roadmap-title">${escapeHtml(t('roadmap.title'))}</h2>
+        <div class="roadmap-hint">${escapeHtml(t('roadmap.hint'))}</div>
+      </div>
+      <div class="wood-panel roadmap-board">
+        <div class="roadmap-stage-headers">${headersHtml}</div>
+        <div class="roadmap-grid-wrap">
+          <svg class="roadmap-svg" viewBox="0 0 1000 300" preserveAspectRatio="none" aria-hidden="true">
+            ${edgesSvg.join('')}
+          </svg>
+          <div class="roadmap-cols">${colsHtml}</div>
+        </div>
+      </div>
+      ${fallbackHtml}
     </div>
   `;
 }

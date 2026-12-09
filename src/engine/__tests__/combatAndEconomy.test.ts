@@ -8,6 +8,7 @@ import {
   playSelectedHand,
   previewSelectedHand,
   rerollDice,
+  resolveEnemyTurnStep,
   resolvePlayerAttackStep,
   setSelectedDice,
   startCombat,
@@ -15,11 +16,15 @@ import {
 } from '../combat';
 import { BASE_CONSUMABLE_SLOTS, createStarterFace, MAX_EQUIPMENT_SLOTS } from '../constants';
 import {
+  advanceAfterCombatWin,
+  advanceAfterNonCombatNode,
   buyShopConsumable,
   buyShopEquipment,
   canSellEquipment,
   createNewRun,
+  finishCustomizationAndRollRoutes,
   getMaxConsumableSlots,
+  pickFaceReward,
   rerollShop,
   selectRouteOption,
   sellEquipment,
@@ -31,6 +36,8 @@ import type { Die } from '../types';
 test('supports 2 run rerolls, virtual 7th die 7-choose-5, shield bash, and shatter hammer', () => {
   let run = createNewRun(42, () => 0.1);
   assert.equal(run.rerollsLeft, 2);
+  assert.equal(run.equipment.length, 0);
+  assert.equal(run.consumables.length, 0);
   assert.equal(getAllCombatDice(run).length, 6);
 
   run = {
@@ -260,4 +267,101 @@ test('enforces max-5 rerolls, run-wide persistence, rest refill, and Perpetual H
   relicRun = startCombat({ ...relicRun, rerollsLeft: 2 }, 4, false, false, () => 0.1);
   assert.equal(relicRun.rerollsLeft, 2);
 });
+
+test('tracks consecutive combo streaks within a fight, records lastEnemyActions, and resets on new fight', () => {
+  let run = createNewRun(555, () => 0);
+  run.combat!.enemies[0].hp = 250;
+  run.combat!.enemies[0].maxHp = 250;
+  run.combat!.enemies[0].intent = { type: 'attack', value: 8 };
+  // Give fixed rank-1 ruby faces so picking [0] always evaluates high_card
+  const fixedDice: Die[] = Array.from({ length: 6 }, (_, i) => ({
+    index: i,
+    faces: Array.from({ length: 6 }, (__, f) => createStarterFace(i, f, 'ruby')) as Die['faces'],
+  }));
+  run = {
+    ...run,
+    dice: fixedDice,
+    shield: 3,
+  };
+
+  run = resolvePlayerAttackStep(setSelectedDice(run, [0]), run.combat!.enemies[0].id);
+  assert.equal(run.combat!.lastComboHandType, 'high_card');
+  assert.equal(run.combat!.comboStreak, 1);
+
+  run = resolveEnemyTurnStep(run, () => 0.5);
+  assert.ok(run.combat!.lastEnemyActions && run.combat!.lastEnemyActions.length >= 1);
+  const firstAction = run.combat!.lastEnemyActions![0];
+  assert.equal(firstAction.intentType, 'attack');
+  // Shield after high_card (+4) plus existing shield (+3) = 7 vs 8 dmg -> blocked=7, damageToPlayer=1
+  assert.equal(firstAction.blockedByShield, 7);
+  assert.equal(firstAction.damageToPlayer, 1);
+
+  const preview2 = previewSelectedHand(setSelectedDice(run, [0]), run.combat!.enemies[0].id);
+  assert.equal(preview2?.best.comboStreakApplied, 2);
+  assert.equal(preview2?.best.comboMult, 1.1);
+
+  run = resolvePlayerAttackStep(setSelectedDice(run, [0]), run.combat!.enemies[0].id);
+  assert.equal(run.combat!.comboStreak, 2);
+
+  // Starting a fresh stage combat resets streak to 0
+  run = startCombat(run, 2, false, false, () => 0.1);
+  assert.equal(run.combat!.lastComboHandType, null);
+  assert.equal(run.combat!.comboStreak, 0);
+});
+
+test('pre-generates 5-stage branching ActMap per act, tracks visited nodes, and refreshes on Act 2', () => {
+  let run = createNewRun(777, () => 0.2);
+  assert.ok(run.actMap);
+  assert.equal(run.actMap!.act, 1);
+  assert.equal(run.actMap!.startStage, 1);
+  // Stages 1(1) + 2(3) + 3(3) + 4(3) + 5(1 Boss) = 11 nodes
+  assert.equal(run.actMap!.nodes.length, 11);
+  assert.equal(run.actMap!.visitedNodeIds.length, 1);
+  assert.equal(run.actMap!.currentNodeId, 'map_s1_start');
+
+  // Win Stage 1 -> pick face -> finish customization -> route_select for Stage 2
+  run.combat!.enemies.forEach((e) => {
+    e.hp = 0;
+  });
+  run = advanceAfterCombatWin(run, () => 0.2);
+  run = pickFaceReward(run, run.faceRewards[0].id);
+  run = finishCustomizationAndRollRoutes(run, () => 0.2);
+
+  assert.equal(run.phase, 'route_select');
+  assert.equal(run.routeOptions.length, 3);
+  const pickedStage2 = run.routeOptions[0];
+  run = selectRouteOption(run, pickedStage2.id, () => 0.2);
+  assert.equal(run.stage, 2);
+  assert.equal(run.actMap!.currentNodeId, pickedStage2.id);
+  assert.ok(run.actMap!.visitedNodeIds.includes(pickedStage2.id));
+
+  // Advance stages cleanly up to Stage 5 Boss -> then Act 2 Stage 6 generates fresh ActMap
+  if (run.phase === 'combat') {
+    run.combat!.enemies.forEach((e) => {
+      e.hp = 0;
+    });
+    run = advanceAfterCombatWin(run, () => 0.2);
+    run = pickFaceReward(run, run.faceRewards[0].id);
+    run = finishCustomizationAndRollRoutes(run, () => 0.2);
+  } else {
+    run = advanceAfterNonCombatNode(run, () => 0.2);
+  }
+  assert.equal(run.phase, 'route_select');
+
+  // Force stage 5 victory into Act 2 transition
+  let stage5Run = startCombat({ ...run, stage: 5, act: 1 }, 5, false, true, () => 0.2);
+  stage5Run.combat!.enemies.forEach((e) => {
+    e.hp = 0;
+  });
+  stage5Run = advanceAfterCombatWin(stage5Run, () => 0.2);
+  stage5Run = pickFaceReward(stage5Run, stage5Run.faceRewards[0].id);
+  stage5Run = finishCustomizationAndRollRoutes(stage5Run, () => 0.2);
+
+  assert.equal(stage5Run.act, 2);
+  assert.ok(stage5Run.actMap);
+  assert.equal(stage5Run.actMap!.act, 2);
+  assert.equal(stage5Run.actMap!.startStage, 6);
+  assert.equal(stage5Run.routeOptions.length, 3);
+});
+
 

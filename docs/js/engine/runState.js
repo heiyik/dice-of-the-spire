@@ -19,6 +19,8 @@ import {
   createCustomizeDraft,
 } from './customization.js';
              
+         
+             
                  
           
                 
@@ -41,7 +43,80 @@ export function getMaxConsumableSlots(equipment                 )         {
   return BASE_CONSUMABLE_SLOTS + bonus;
 }
 
+export function generateActMap(
+  act           ,
+  startStage        ,
+  rng               = Math.random,
+)         {
+  const nodes               = [];
+  const stageColumns                 = [];
+
+  for (let col = 0; col < 5; col += 1) {
+    const stage = startStage + col;
+    if (col === 0 && startStage === 1) {
+      const startNode             = {
+        id: `map_s1_start`,
+        stage: 1,
+        lane: 1,
+        type: 'combat',
+        titleKey: 'route.combat.title',
+        descKey: 'route.combat.desc',
+        nextIds: [],
+      };
+      stageColumns.push([startNode]);
+      nodes.push(startNode);
+    } else if (col === 4) {
+      const bossNode             = {
+        id: `route_boss_${stage}`,
+        stage,
+        lane: 1,
+        type: 'boss',
+        titleKey: 'route.boss.title',
+        descKey: 'route.boss.desc',
+        nextIds: [],
+      };
+      stageColumns.push([bossNode]);
+      nodes.push(bossNode);
+    } else {
+      const opts = generateRouteOptions(stage, rng);
+      const colNodes               = opts.map((opt, laneIdx) => ({
+        id: opt.id,
+        stage,
+        lane: laneIdx             ,
+        type: opt.type,
+        titleKey: opt.titleKey,
+        descKey: opt.descKey,
+        nextIds: [],
+      }));
+      stageColumns.push(colNodes);
+      nodes.push(...colNodes);
+    }
+  }
+
+  for (let col = 0; col < 4; col += 1) {
+    const nextIds = stageColumns[col + 1].map((n) => n.id);
+    for (const n of stageColumns[col]) {
+      n.nextIds = [...nextIds];
+    }
+  }
+
+  return {
+    act,
+    startStage,
+    nodes,
+    visitedNodeIds: [],
+    currentNodeId: null,
+  };
+}
+
 export function createNewRun(seed = Date.now(), rng               = Math.random)           {
+  const actMap = generateActMap(1, 1, rng);
+  const startNode = actMap.nodes.find((n) => n.stage === 1) ?? null;
+  if (startNode) {
+    actMap.visitedNodeIds = [startNode.id];
+    actMap.currentNodeId = startNode.id;
+  }
+
   const initialRun           = {
     version: SAVE_VERSION,
     seed,
@@ -56,12 +131,13 @@ export function createNewRun(seed = Date.now(), rng               = Math.random)
     rerollsLeft: BASE_RUN_REROLLS,
     dice: createStartingDice(),
     equipment: [],
-    consumables: [createConsumableInstance('ruby_potion')],
+    consumables: [],
     scalingBonuses: {},
     combat: null,
     faceRewards: [],
     customizeDraft: null,
     routeOptions: [],
+    actMap,
     shop: null,
     event: null,
     pendingNodeType: 'combat',
@@ -139,15 +215,39 @@ export function pickFaceReward(run          , faceId        )           {
   };
 }
 
+function buildRouteStateForNextStage(
+  run          ,
+  rng              ,
+)                                                                {
+  const nextStage = run.stage + 1;
+  const nextAct = getActForStage(nextStage);
+
+  let actMap = run.actMap;
+  if (!actMap || nextStage < actMap.startStage || nextStage > actMap.startStage + 4) {
+    actMap = generateActMap(nextAct, nextStage, rng);
+  }
+
+  const stageNodes = actMap.nodes.filter((n) => n.stage === nextStage);
+  const routes                =
+    stageNodes.length > 0
+      ? stageNodes.map((n) => ({
+          id: n.id,
+          type: n.type,
+          titleKey: n.titleKey,
+          descKey: n.descKey,
+        }))
+      : generateRouteOptions(nextStage, rng);
+
+  return { nextAct, actMap, routes };
+}
+
 export function finishCustomizationAndRollRoutes(
   run          ,
   rng               = Math.random,
 )           {
   if (!run.customizeDraft) return run;
   const committed = commitCustomization(run.customizeDraft);
-  const nextStage = run.stage + 1;
-  const nextAct = getActForStage(nextStage);
-  const routes = generateRouteOptions(nextStage, rng);
+  const { nextAct, actMap, routes } = buildRouteStateForNextStage(run, rng);
 
   return {
     ...run,
@@ -155,6 +255,7 @@ export function finishCustomizationAndRollRoutes(
     customizeDraft: null,
     phase: 'route_select',
     routeOptions: routes,
+    actMap,
     stats: {
       ...run.stats,
       facesCustomized: run.stats.facesCustomized + committed.installedCount,
@@ -195,11 +296,15 @@ export function generateRouteOptions(nextStage        , rng               = Math
   }
 
   while (picked.length < 3) {
-    const candidate = nonBossPool[Math.floor(rng() * nonBossPool.length)];
-    // Avoid 3 identical non-combat nodes
-    if (!picked.includes(candidate) || (candidate === 'combat' && picked.filter((p) => p === 'combat').length < 2)) {
-      picked.push(candidate);
-    }
+    const available = nonBossPool.filter(
+      (candidate) =>
+        !picked.includes(candidate) ||
+        (candidate === 'combat' && picked.filter((p) => p === 'combat').length < 2),
+    );
+    const pool = available.length > 0 ? available : nonBossPool;
+    const rawIdx = Math.floor(rng() * pool.length);
+    const idx = Math.max(0, Math.min(pool.length - 1, rawIdx));
+    picked.push(pool[idx]);
   }
 
   // Shuffle order
@@ -221,10 +326,22 @@ export function selectRouteOption(
 
   const nextStage = run.stage + 1;
   const nextAct = getActForStage(nextStage);
+  let nextActMap = run.actMap;
+  if (nextActMap && nextActMap.nodes.some((n) => n.id === chosen.id)) {
+    nextActMap = {
+      ...nextActMap,
+      currentNodeId: chosen.id,
+      visitedNodeIds: nextActMap.visitedNodeIds.includes(chosen.id)
+        ? nextActMap.visitedNodeIds
+        : [...nextActMap.visitedNodeIds, chosen.id],
+    };
+  }
+
   const baseRun           = {
     ...run,
     stage: nextStage,
     act: nextAct,
+    actMap: nextActMap,
     routeOptions: [],
     pendingNodeType: chosen.type,
   };
@@ -250,11 +367,12 @@ export function selectRouteOption(
 }
 
 export function advanceAfterNonCombatNode(run          , rng               = Math.random)           {
-  const nextStage = run.stage + 1;
-  const routes = generateRouteOptions(nextStage, rng);
+  const { nextAct, actMap, routes } = buildRouteStateForNextStage(run, rng);
   return {
     ...run,
     phase: 'route_select',
+    act: nextAct,
+    actMap,
     shop: null,
     event: null,
     routeOptions: routes,
