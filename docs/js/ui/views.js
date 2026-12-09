@@ -7,8 +7,8 @@ import {
 import {
   computeHealMultiplier,
   getAllCombatDice,
+  getMaxRerolls,
   previewSelectedHand,
-  resolveEffectiveFace,
 } from '../engine/combat.js';
 import { canSellEquipment, getMaxConsumableSlots,                   } from '../engine/runState.js';
              
@@ -28,6 +28,7 @@ import { canSellEquipment, getMaxConsumableSlots,                   } from '../e
 import { renderFaceToDataUrl } from '../webgl/faceTexture.js';
 import { renderEnemySvg } from './enemySvg.js';
 import { escapeHtml, getLocale, t } from './i18n.js';
+import { renderItemIconSvg } from './itemIcons.js';
 
 const ELEM_ICON                                             = {
   fire: '🔥',
@@ -109,6 +110,7 @@ export function renderTitleBodyHtml(savedStage               , muted         , s
 
 export function renderTopHudHtml(run          , muted         , showFsHighlight = false)         {
   const maxCons = getMaxConsumableSlots(run.equipment);
+  const maxRerolls = getMaxRerolls(run.equipment);
   const isCombat = run.phase === 'combat';
   const actTitle = t(`common.act${run.act}`);
   const stageLabel =
@@ -120,11 +122,10 @@ export function renderTopHudHtml(run          , muted         , showFsHighlight 
   const equipHtml = Array.from({ length: MAX_EQUIPMENT_SLOTS })
     .map((_, i) => {
       const eq = run.equipment[i];
-      if (!eq) return `<div class="hud-slot-chip empty"><span>⚔</span></div>`;
+      if (!eq) return `<div class="hud-icon-slot empty"><span>⚔</span></div>`;
       return `
-        <button class="hud-slot-chip clickable" data-equip-id="${escapeHtml(eq.id)}" title="${escapeHtml(t(eq.nameKey))}">
-          <span class="tier-badge tier-${eq.tier}">T${eq.tier}</span>
-          <span class="hud-slot-name">${escapeHtml(t(eq.nameKey))}</span>
+        <button class="hud-icon-slot clickable rarity-border-${eq.tier}" data-equip-id="${escapeHtml(eq.id)}" data-hold-equip="${escapeHtml(eq.id)}" title="${escapeHtml(t(eq.nameKey))}">
+          ${renderItemIconSvg(eq.id)}
         </button>
       `;
     })
@@ -133,11 +134,10 @@ export function renderTopHudHtml(run          , muted         , showFsHighlight 
   const consHtml = Array.from({ length: maxCons })
     .map((_, i) => {
       const cons = run.consumables[i];
-      if (!cons) return `<div class="hud-slot-chip empty"><span>🧪</span></div>`;
+      if (!cons) return `<div class="hud-icon-slot empty"><span>🧪</span></div>`;
       return `
-        <button class="hud-slot-chip clickable" style="${isCombat ? 'border-color:var(--brass-bright)' : ''}" data-cons-id="${escapeHtml(cons.instanceId)}" title="${escapeHtml(t(cons.nameKey))}">
-          <span class="tier-badge tier-${cons.tier}">T${cons.tier}</span>
-          <span class="hud-slot-name">${escapeHtml(t(cons.nameKey))}</span>
+        <button class="hud-icon-slot clickable rarity-border-${cons.tier} ${isCombat ? 'combat-glow' : ''}" data-cons-id="${escapeHtml(cons.instanceId)}" data-hold-cons="${escapeHtml(cons.id)}" title="${escapeHtml(t(cons.nameKey))}">
+          ${renderItemIconSvg(cons.id)}
         </button>
       `;
     })
@@ -146,8 +146,9 @@ export function renderTopHudHtml(run          , muted         , showFsHighlight 
   return `
     <div class="hud-group">
       <div class="hud-stat" title="${escapeHtml(actTitle)}"><span>🏰</span><span>${escapeHtml(stageLabel)}</span></div>
-      <div class="hud-stat" style="color:#fca5a5"><span>♥</span><span>${run.hp}/${run.maxHp}</span></div>
-      ${run.shield > 0 ? `<div class="hud-stat" style="color:#93c5fd"><span>🛡</span><span>${run.shield}</span></div>` : ''}
+      <div class="hud-stat hud-hp-stat" style="color:#fca5a5"><span>♥</span><span>${run.hp}/${run.maxHp}</span></div>
+      ${run.shield > 0 ? `<div class="hud-stat hud-shield-stat" style="color:#93c5fd"><span>🛡</span><span>${run.shield}</span></div>` : ''}
+      <div class="hud-stat hud-reroll-stat" title="${escapeHtml(t('common.rerolls'))}"><span>🎲</span><span>${run.rerollsLeft}/${maxRerolls}</span></div>
       <div class="hud-stat" style="color:#fde047"><span>🪙</span><span>${run.gold}g</span></div>
     </div>
     <div class="hud-group hud-center">
@@ -186,7 +187,6 @@ export function renderCombatShellHtml()         {
       <div class="dice-tray-wrapper">
         <div id="combat-turn-badges" style="position:absolute;top:0.35em;left:0.6em;z-index:5;display:flex;gap:0.4em;align-items:center;pointer-events:none"></div>
         <div id="combat-3d-host" class="dice-scene-canvas"></div>
-        <div id="combat-dice-strip" class="dice-strip-bar"></div>
       </div>
       <div id="combat-bottom" class="combat-bottom-bar"></div>
     </div>
@@ -195,7 +195,7 @@ export function renderCombatShellHtml()         {
 
 export function updateCombatPanelsHtml(run          , selectedEnemyId               ) {
   const combat = run.combat ;
-  const allDice = getAllCombatDice(run);
+  const maxRerolls = getMaxRerolls(run.equipment);
   const livingEnemies = combat.enemies.filter((e) => e.hp > 0);
   const effectiveTargetId =
     livingEnemies.find((e) => e.id === selectedEnemyId)?.id ?? livingEnemies[0]?.id ?? null;
@@ -220,7 +220,7 @@ export function updateCombatPanelsHtml(run          , selectedEnemyId           
             ${renderEnemySvg(enemy.artworkId, enemy.element)}
             ${
               dmgPreview && !isDead
-                ? `<div style="position:absolute;top:0;right:0;padding:0.12em 0.38em;border-radius:4px;background:${dmgPreview.isCountered ? '#d97706' : '#991b1b'};color:#fff;font-size:0.72em;font-weight:800;border:1px solid #fde68a">-${dmgPreview.effectiveDamage}${dmgPreview.isCountered ? ` ×${dmgPreview.counterMult}` : ''}</div>`
+                ? `<div style="position:absolute;top:0;right:0;padding:0.14em 0.42em;border-radius:4px;background:${dmgPreview.isCountered ? '#d97706' : '#991b1b'};color:#fff;font-size:0.78em;font-weight:800;border:1px solid #fde68a">-${dmgPreview.effectiveDamage}${dmgPreview.isCountered ? ` ×${dmgPreview.counterMult}` : ''}</div>`
                 : ''
             }
           </div>
@@ -242,46 +242,16 @@ export function updateCombatPanelsHtml(run          , selectedEnemyId           
 
   const badgesHtml = `
     <span class="hud-stat" style="font-size:0.76em">${escapeHtml(t('combat.turn', { turn: combat.turn }))}</span>
+    <span class="hud-stat hud-reroll-stat" style="font-size:0.76em">🎲 ${escapeHtml(t('combat.rerolls_run', { left: run.rerollsLeft, max: maxRerolls }))}</span>
     ${combat.playerWeakTurns > 0 ? `<span class="tier-badge tier-4">${escapeHtml(t('combat.weak_badge', { turns: combat.playerWeakTurns }))}</span>` : ''}
     ${combat.activeTurnInfusedElements.map((el) => `<span class="elem-pill elem-${el}">${ELEM_ICON[el]} ${escapeHtml(t(`elem.${el}`))}</span>`).join('')}
   `;
 
-  const stripHtml = allDice
-    .map((die, idx) => {
-      const roll = combat.rolls.find((r) => r.dieIndex === idx) ?? { dieIndex: idx, rolledFaceIndex: 0 };
-      const face = resolveEffectiveFace(roll, die);
-      const isSel = combat.selectedDiceIndices.includes(idx);
-      const suitIcons =
-        face.suits.length === 4
-          ? '🌈'
-          : face.suits
-              .map((s) => (s === 'ruby' ? '🔥' : s === 'sapphire' ? '💧' : s === 'emerald' ? '🌿' : '✨'))
-              .join('');
-      const rankTxt =
-        face.rankKind === 'wild'
-          ? '★'
-          : face.rankKind === 'odd'
-            ? '奇'
-            : face.rankKind === 'even'
-              ? '偶'
-              : face.ranks.join('/');
-      const suitClass = face.suits.length >= 2 ? 'suit-wild' : `suit-${face.suits[0]}`;
-
-      return `
-        <div class="die-chip-btn ${suitClass} ${isSel ? 'selected' : ''}" style="cursor:pointer" data-die-idx="${idx}">
-          <span>${die.isVirtual ? '👻' : `#${idx + 1}`}: ${rankTxt}${suitIcons}</span>
-          ${face.badgeText ? `<span style="color:#fde68a;font-size:0.9em">${escapeHtml(face.badgeText)}</span>` : ''}
-          <button class="die-chip-inspect" data-inspect-die="${idx}" title="${escapeHtml(t('combat.inspect_die'))}">🔍</button>
-        </div>
-      `;
-    })
-    .join('');
-
   const selectedCount = combat.selectedDiceIndices.length;
-  const canRerollSelected = combat.rerollsLeft > 0 && selectedCount > 0;
-  const canRerollUnselected = combat.rerollsLeft > 0 && selectedCount > 0 && selectedCount < allDice.length;
+  const canReroll = run.rerollsLeft > 0 && selectedCount >= 1 && selectedCount <= 5;
+  const canPlay = selectedCount >= 1 && selectedCount <= 5;
 
-  let previewInner = `<div style="font-size:0.88em;font-weight:700;color:var(--ink-mid)">${escapeHtml(t('combat.select_5_hint'))}</div>`;
+  let previewInner = `<div style="font-size:0.86em;font-weight:700;color:var(--ink-mid)">${escapeHtml(t('combat.hold_hint'))}</div>`;
   if (handPreview) {
     const b = handPreview.best;
     const countered = b.targetPreviews.find((p) => p.isCountered);
@@ -317,19 +287,16 @@ export function updateCombatPanelsHtml(run          , selectedEnemyId           
   const bottomHtml = `
     <div class="parchment-panel hand-preview-box">${previewInner}</div>
     <div class="wood-panel combat-actions-box">
-      <button class="ghost-btn" data-action="reroll-selected" ${!canRerollSelected ? 'disabled' : ''}>
-        🎲 ${escapeHtml(t('combat.reroll_selected', { left: combat.rerollsLeft }))}
+      <button class="ghost-btn" data-action="reroll-selected" ${!canReroll ? 'disabled' : ''}>
+        🎲 ${escapeHtml(t('combat.reroll_selected', { left: run.rerollsLeft }))}
       </button>
-      <button class="ghost-btn" data-action="reroll-unselected" ${!canRerollUnselected ? 'disabled' : ''}>
-        ✋ ${escapeHtml(t('combat.reroll_unselected', { left: combat.rerollsLeft }))}
-      </button>
-      <button class="crimson-btn" data-action="play-hand" ${selectedCount !== 5 ? 'disabled' : ''}>
+      <button class="crimson-btn" data-action="play-hand" ${!canPlay ? 'disabled' : ''}>
         ⚔ ${escapeHtml(t('combat.play_hand', { count: selectedCount }))}
       </button>
     </div>
   `;
 
-  return { arenaHtml, badgesHtml, stripHtml, bottomHtml };
+  return { arenaHtml, badgesHtml, bottomHtml };
 }
 
 export function renderFaceRewardHtml(choices           )         {
@@ -408,7 +375,7 @@ export function updateCustomizePanelsHtml(draft                ) {
             <button class="tray-face-card ${draft.selectedTrayFaceId === face.id ? 'selected' : ''}" data-tray-face="${escapeHtml(face.id)}">
               <img src="${renderFaceToDataUrl(face)}" alt="${escapeHtml(t(face.nameKey))}" class="face-thumb" />
               <div style="text-align:left;font-size:0.78em">
-                <div style="font-weight:800"><span class="tier-badge tier-${face.tier}" style="margin-right:0.3em">T${face.tier}</span>${escapeHtml(t(face.nameKey))}</div>
+                <div style="font-weight:800"><span class="tier-badge tier-${face.tier}" style="margin-right:0.3em">${escapeHtml(t(`common.tier_name_${face.tier}`))}</span>${escapeHtml(t(face.nameKey))}</div>
                 <div style="opacity:0.8">${face.ranks.join('/')}</div>
               </div>
             </button>
@@ -516,10 +483,10 @@ export function renderShopHtml(run          )         {
 
   return `
     <div class="shop-screen">
-      <div style="display:flex;justify-content:space-between;align-items:center">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5em;flex-wrap:wrap">
         <div>
-          <h2 style="font-family:var(--font-serif);font-size:1.35em;color:var(--brass-bright)">⛺ ${escapeHtml(t('shop.title'))}</h2>
-          <p style="font-size:0.78em;color:#dfd0b4">${escapeHtml(t('shop.sell_hint'))}</p>
+          <h2 style="font-family:var(--font-serif);font-size:1.3em;color:var(--brass-bright)">⛺ ${escapeHtml(t('shop.title'))}</h2>
+          <p style="font-size:0.78em;color:#f5d593;font-weight:700">${escapeHtml(t('shop.hold_hint'))} · <span style="color:#dfd0b4;font-weight:500">${escapeHtml(t('shop.sell_hint'))}</span></p>
         </div>
         <div style="display:flex;gap:0.5em">
           <button class="brass-btn" data-action="reroll-shop" ${!isFree && run.gold < shop.rerollCost ? 'disabled' : ''}>
@@ -535,26 +502,20 @@ export function renderShopHtml(run          )         {
           ${shop.equipmentOffers
             .map((item, idx) => {
               if (!item) {
-                return `<div class="wood-panel shop-item-card" style="opacity:0.45;justify-content:center;align-items:center"><span>${escapeHtml(t('shop.sold_out'))}</span></div>`;
+                return `<div class="wood-panel shop-icon-card sold"><span>${escapeHtml(t('shop.sold_out'))}</span></div>`;
               }
               const canBuy = !equipFull && run.gold >= item.price;
               const btnLabel = equipFull
                 ? t('shop.slot_full')
                 : run.gold < item.price
                   ? t('shop.no_gold')
-                  : t('shop.buy', { price: item.price });
+                  : `🪙 ${item.price}g`;
               return `
-                <div class="parchment-panel shop-item-card">
-                  <div>
-                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.2em">
-                      <span class="tier-badge tier-${item.tier}">${escapeHtml(t(`common.tier_name_${item.tier}`))}</span>
-                      <strong style="font-size:0.86em;color:#784e11">🪙 ${item.price}g</strong>
-                    </div>
-                    <h4 style="font-family:var(--font-serif);font-size:0.98em">${escapeHtml(t(item.nameKey))}</h4>
-                    <p style="font-size:0.78em;line-height:1.38;margin-top:0.2em">${escapeHtml(t(item.descKey))}</p>
-                    ${item.drawbackKey ? `<div class="drawback-box" style="font-size:0.72em">${escapeHtml(t('common.drawback_prefix'))}${escapeHtml(t(item.drawbackKey))}</div>` : ''}
-                  </div>
-                  <button class="brass-btn" data-buy-equip="${idx}" ${!canBuy ? 'disabled' : ''}>${escapeHtml(btnLabel)}</button>
+                <div class="parchment-panel shop-icon-card rarity-border-${item.tier}" data-hold-equip="${escapeHtml(item.id)}">
+                  <span class="tier-badge tier-${item.tier}">${escapeHtml(t(`common.tier_name_${item.tier}`))}</span>
+                  <div class="shop-icon-stage">${renderItemIconSvg(item.id)}</div>
+                  <div class="shop-card-name">${escapeHtml(t(item.nameKey))}</div>
+                  <button class="brass-btn" style="width:100%;padding:0.35em 0.5em;font-size:0.84em" data-buy-equip="${idx}" ${!canBuy ? 'disabled' : ''}>${escapeHtml(btnLabel)}</button>
                 </div>
               `;
             })
@@ -568,26 +529,20 @@ export function renderShopHtml(run          )         {
           ${shop.consumableOffers
             .map((item, idx) => {
               if (!item) {
-                return `<div class="wood-panel shop-item-card" style="opacity:0.45;justify-content:center;align-items:center"><span>${escapeHtml(t('shop.sold_out'))}</span></div>`;
+                return `<div class="wood-panel shop-icon-card sold"><span>${escapeHtml(t('shop.sold_out'))}</span></div>`;
               }
               const canBuy = !consFull && run.gold >= item.price;
               const btnLabel = consFull
                 ? t('shop.slot_full')
                 : run.gold < item.price
                   ? t('shop.no_gold')
-                  : t('shop.buy', { price: item.price });
+                  : `🪙 ${item.price}g`;
               return `
-                <div class="parchment-panel shop-item-card">
-                  <div>
-                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.2em">
-                      <span class="tier-badge tier-${item.tier}">${escapeHtml(t(`common.tier_name_${item.tier}`))}</span>
-                      <strong style="font-size:0.86em;color:#784e11">🪙 ${item.price}g</strong>
-                    </div>
-                    <h4 style="font-family:var(--font-serif);font-size:0.98em">${escapeHtml(t(item.nameKey))}</h4>
-                    <p style="font-size:0.78em;line-height:1.38;margin-top:0.2em">${escapeHtml(t(item.descKey))}</p>
-                    ${item.drawbackKey ? `<div class="drawback-box" style="font-size:0.72em">${escapeHtml(t('common.drawback_prefix'))}${escapeHtml(t(item.drawbackKey))}</div>` : ''}
-                  </div>
-                  <button class="brass-btn" data-buy-cons="${idx}" ${!canBuy ? 'disabled' : ''}>${escapeHtml(btnLabel)}</button>
+                <div class="parchment-panel shop-icon-card rarity-border-${item.tier}" data-hold-cons="${escapeHtml(item.id)}">
+                  <span class="tier-badge tier-${item.tier}">${escapeHtml(t(`common.tier_name_${item.tier}`))}</span>
+                  <div class="shop-icon-stage">${renderItemIconSvg(item.id)}</div>
+                  <div class="shop-card-name">${escapeHtml(t(item.nameKey))}</div>
+                  <button class="brass-btn" style="width:100%;padding:0.35em 0.5em;font-size:0.84em" data-buy-cons="${idx}" ${!canBuy ? 'disabled' : ''}>${escapeHtml(btnLabel)}</button>
                 </div>
               `;
             })
@@ -600,6 +555,7 @@ export function renderShopHtml(run          )         {
 
 export function renderRestHtml(run          )         {
   const healMult = computeHealMultiplier(run.equipment);
+  const maxRerolls = getMaxRerolls(run.equipment);
   const opts                                                                                                      = [
     {
       id: 'light',
@@ -631,7 +587,8 @@ export function renderRestHtml(run          )         {
     <div class="choice-screen">
       <div style="text-align:center">
         <h2 style="font-family:var(--font-serif);font-size:1.55em;color:var(--brass-bright)">🔥 ${escapeHtml(t('rest.title'))}</h2>
-        <p style="font-size:0.88em;color:#e6d3b1;margin-top:0.25em">${escapeHtml(t('rest.subtitle'))}</p>
+        <p style="font-size:0.88em;color:#e6d3b1;margin-top:0.2em">${escapeHtml(t('rest.subtitle'))}</p>
+        <div class="rest-refill-banner">${escapeHtml(t('rest.reroll_refilled', { left: run.rerollsLeft, max: maxRerolls }))}</div>
       </div>
       <div class="choice-cards-row">
         ${opts
@@ -788,7 +745,10 @@ export function renderEquipModalHtml(eq               , run          )         {
           <span class="tier-badge tier-${eq.tier}">${escapeHtml(t(`common.tier_name_${eq.tier}`))}</span>
           <button class="ghost-btn" style="color:var(--ink-dark)" data-action="close-modal">${escapeHtml(t('common.close'))}</button>
         </div>
-        <h3 style="font-family:var(--font-serif)">${escapeHtml(t(eq.nameKey))}</h3>
+        <div style="display:flex;align-items:center;gap:0.65em">
+          <div class="shop-icon-stage" style="width:3.2em;height:3.2em">${renderItemIconSvg(eq.id)}</div>
+          <h3 style="font-family:var(--font-serif)">${escapeHtml(t(eq.nameKey))}</h3>
+        </div>
         <p style="font-size:0.92em;line-height:1.45">${escapeHtml(t(eq.descKey))}</p>
         ${eq.drawbackKey ? `<div class="drawback-box">${escapeHtml(t('common.drawback_prefix'))}${escapeHtml(t(eq.drawbackKey))}</div>` : ''}
         ${isShop ? `<button class="crimson-btn" data-sell-equip="${escapeHtml(eq.id)}" ${!canSellEquipment(run, eq.id) ? 'disabled' : ''}>${escapeHtml(t('common.sell_half', { gold: Math.floor(eq.price * 0.5) }))}</button>` : ''}
@@ -807,7 +767,10 @@ export function renderConsumableDetailModalHtml(cons                , run       
           <span class="tier-badge tier-${cons.tier}">${escapeHtml(t(`common.tier_name_${cons.tier}`))}</span>
           <button class="ghost-btn" style="color:var(--ink-dark)" data-action="close-modal">${escapeHtml(t('common.close'))}</button>
         </div>
-        <h3 style="font-family:var(--font-serif)">${escapeHtml(t(cons.nameKey))}</h3>
+        <div style="display:flex;align-items:center;gap:0.65em">
+          <div class="shop-icon-stage" style="width:3.2em;height:3.2em">${renderItemIconSvg(cons.id)}</div>
+          <h3 style="font-family:var(--font-serif)">${escapeHtml(t(cons.nameKey))}</h3>
+        </div>
         <p style="font-size:0.92em;line-height:1.45">${escapeHtml(t(cons.descKey))}</p>
         ${cons.drawbackKey ? `<div class="drawback-box">${escapeHtml(t('common.drawback_prefix'))}${escapeHtml(t(cons.drawbackKey))}</div>` : ''}
         <div style="display:flex;gap:0.5em;justify-content:flex-end">
@@ -815,6 +778,60 @@ export function renderConsumableDetailModalHtml(cons                , run       
           ${isShop ? `<button class="crimson-btn" data-sell-cons="${escapeHtml(cons.instanceId)}">${escapeHtml(t('common.sell_half', { gold: Math.floor(cons.price * 0.5) }))}</button>` : ''}
         </div>
       </div>
+    </div>
+  `;
+}
+
+export function renderDieHoldPopoverHtml(die     , rolledFaceIndex        )         {
+  const activeFace = die.faces[rolledFaceIndex] ?? die.faces[0];
+  const displayTier = Math.max(1, Math.min(4, activeFace.tier))                 ;
+  return `
+    <div class="parchment-panel hold-die-card rarity-border-${displayTier}">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <strong style="font-family:var(--font-serif);font-size:1em">
+          ${die.isVirtual ? escapeHtml(t('combat.virtual_badge')) : `🎲 Dice #${die.index + 1}`}
+        </strong>
+        <span class="tier-badge tier-${displayTier}">${escapeHtml(t(`common.tier_name_${displayTier}`))}</span>
+      </div>
+      <div class="hold-die-grid">
+        ${die.faces
+          .map(
+            (face, fIdx) => `
+          <div class="hold-die-face ${fIdx === rolledFaceIndex ? 'active-face' : ''}">
+            <img src="${renderFaceToDataUrl(face, Boolean(die.isVirtual))}" alt="${escapeHtml(t(face.nameKey))}" class="face-thumb" />
+            <span style="font-weight:800;line-height:1.15">
+              ${face.isStarter ? `${face.ranks[0]} · ${escapeHtml(t(`suit.${face.suits[0]}`).slice(0, 2))}` : escapeHtml(t(face.nameKey))}
+            </span>
+          </div>
+        `,
+          )
+          .join('')}
+      </div>
+      ${
+        !activeFace.isStarter
+          ? `<div style="font-size:0.8em;line-height:1.35;background:rgba(38,24,15,0.08);padding:0.35em 0.55em;border-radius:6px">
+               <strong>${escapeHtml(t(activeFace.nameKey))}</strong>: ${escapeHtml(t(activeFace.descKey))}
+               ${activeFace.drawbackKey ? `<div class="drawback-box" style="margin-top:0.2em">${escapeHtml(t('common.drawback_prefix'))}${escapeHtml(t(activeFace.drawbackKey))}</div>` : ''}
+             </div>`
+          : ''
+      }
+    </div>
+  `;
+}
+
+export function renderItemHoldTooltipHtml(item                                )         {
+  return `
+    <div class="parchment-panel hold-tooltip-card rarity-border-${item.tier}">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <span class="tier-badge tier-${item.tier}">${escapeHtml(t(`common.tier_name_${item.tier}`))}</span>
+        <strong style="font-size:0.84em;color:#784e11">🪙 ${item.price}g</strong>
+      </div>
+      <div style="display:flex;align-items:center;gap:0.65em">
+        <div class="shop-icon-stage" style="width:3.2em;height:3.2em">${renderItemIconSvg(item.id)}</div>
+        <h3 style="font-family:var(--font-serif);font-size:1.08em">${escapeHtml(t(item.nameKey))}</h3>
+      </div>
+      <p style="font-size:0.88em;line-height:1.45">${escapeHtml(t(item.descKey))}</p>
+      ${item.drawbackKey ? `<div class="drawback-box">${escapeHtml(t('common.drawback_prefix'))}${escapeHtml(t(item.drawbackKey))}</div>` : ''}
     </div>
   `;
 }

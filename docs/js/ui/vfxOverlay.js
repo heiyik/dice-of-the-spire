@@ -1,0 +1,179 @@
+                                                                      
+import { escapeHtml } from './i18n.js';
+
+const ELEMENT_COLOR                                                                     = {
+  fire: { stroke: '#fb923c', glow: '#ef4444' },
+  water: { stroke: '#7dd3fc', glow: '#2563eb' },
+  wood: { stroke: '#86efac', glow: '#16a34a' },
+  light: { stroke: '#fef08a', glow: '#f59e0b' },
+  physical: { stroke: '#f8fafc', glow: '#dc2626' },
+};
+
+function buildSlashSvg(kind                          , variant        )         {
+  const pal = ELEMENT_COLOR[kind];
+  if (kind === 'fire') {
+    return `
+      <svg viewBox="0 0 120 120" class="vfx-slash-svg vfx-fire">
+        <path d="M18 96 Q60 44 104 20" stroke="${pal.glow}" stroke-width="14" stroke-linecap="round" fill="none" opacity="0.6"/>
+        <path d="M16 98 Q62 42 106 22" stroke="${pal.stroke}" stroke-width="6" stroke-linecap="round" fill="none"/>
+        <circle cx="38" cy="40" r="6" fill="#fef08a"/>
+        <circle cx="88" cy="76" r="5" fill="#fb923c"/>
+        <circle cx="64" cy="56" r="9" fill="#ef4444" opacity="0.7"/>
+      </svg>
+    `;
+  }
+  if (kind === 'water') {
+    return `
+      <svg viewBox="0 0 120 120" class="vfx-slash-svg vfx-water">
+        <path d="M14 78 C36 28, 78 24, 108 62" stroke="${pal.glow}" stroke-width="14" stroke-linecap="round" fill="none" opacity="0.55"/>
+        <path d="M14 78 C36 28, 78 24, 108 62" stroke="${pal.stroke}" stroke-width="6" stroke-linecap="round" fill="none"/>
+        <circle cx="32" cy="38" r="5" fill="#e0f2fe"/>
+        <circle cx="86" cy="34" r="6" fill="#38bdf8"/>
+      </svg>
+    `;
+  }
+  if (kind === 'wood') {
+    return `
+      <svg viewBox="0 0 120 120" class="vfx-slash-svg vfx-wood">
+        <path d="M18 24 L102 96" stroke="${pal.glow}" stroke-width="12" stroke-linecap="round" opacity="0.55"/>
+        <path d="M18 24 L102 96" stroke="${pal.stroke}" stroke-width="5" stroke-linecap="round"/>
+        <path d="M100 22 L20 94" stroke="${pal.stroke}" stroke-width="5" stroke-linecap="round"/>
+      </svg>
+    `;
+  }
+  if (kind === 'light') {
+    return `
+      <svg viewBox="0 0 120 120" class="vfx-slash-svg vfx-light">
+        <rect x="46" y="4" width="28" height="112" rx="14" fill="${pal.glow}" opacity="0.45"/>
+        <rect x="55" y="4" width="10" height="112" rx="5" fill="${pal.stroke}"/>
+        <polygon points="60,24 68,52 96,60 68,68 60,96 52,68 24,60 52,52" fill="#fffbeb"/>
+      </svg>
+    `;
+  }
+  const reverse = variant % 2 === 1;
+  return `
+    <svg viewBox="0 0 120 120" class="vfx-slash-svg vfx-physical">
+      <path d="${reverse ? 'M98 20 L22 100' : 'M20 22 L98 98'}" stroke="${pal.glow}" stroke-width="13" stroke-linecap="round" opacity="0.55"/>
+      <path d="${reverse ? 'M98 20 L22 100' : 'M20 22 L98 98'}" stroke="#ffffff" stroke-width="6" stroke-linecap="round"/>
+    </svg>
+  `;
+}
+
+function spawnHitOnCard(
+  layer             ,
+  stageRect         ,
+  enemyEl             ,
+  kind                          ,
+  damage        ,
+  isCountered         ,
+  counterMult        ,
+  variant        ,
+) {
+  const rect = enemyEl.getBoundingClientRect();
+  const cx = rect.left - stageRect.left + rect.width * 0.5;
+  const cy = rect.top - stageRect.top + rect.height * 0.46;
+
+  enemyEl.classList.remove('enemy-hit-shake');
+  void enemyEl.offsetWidth;
+  enemyEl.classList.add('enemy-hit-shake');
+
+  const hitFx = document.createElement('div');
+  hitFx.className = 'vfx-slash-wrap';
+  hitFx.style.left = `${cx}px`;
+  hitFx.style.top = `${cy}px`;
+  hitFx.innerHTML = buildSlashSvg(kind, variant);
+  layer.appendChild(hitFx);
+
+  const dmgPop = document.createElement('div');
+  dmgPop.className = `vfx-dmg-float ${isCountered ? 'crit' : ''}`;
+  dmgPop.style.left = `${cx}px`;
+  dmgPop.style.top = `${Math.max(12, cy - 16)}px`;
+  dmgPop.innerHTML = isCountered
+    ? `-${damage} <span class="vfx-crit-tag">⚡×${escapeHtml(String(counterMult))}</span>`
+    : `-${damage}`;
+  layer.appendChild(dmgPop);
+}
+
+export function playAttackVfx(stageRoot             , summary                               )       {
+  if (!summary) return;
+  const stageRect = stageRoot.getBoundingClientRect();
+  if (stageRect.width <= 0 || stageRect.height <= 0) return;
+
+  const existing = stageRoot.querySelector('.vfx-layer');
+  if (existing) existing.remove();
+
+  const layer = document.createElement('div');
+  layer.className = 'vfx-layer';
+  stageRoot.appendChild(layer);
+
+  const primaryKind                           = summary.attackElements[0] ?? 'physical';
+
+  if (summary.isAoe) {
+    const arenaEl = stageRoot.querySelector('#combat-arena')                      ;
+    if (arenaEl) {
+      const aRect = arenaEl.getBoundingClientRect();
+      const wave = document.createElement('div');
+      wave.className = `vfx-aoe-wave vfx-aoe-${primaryKind}`;
+      wave.style.left = `${aRect.left - stageRect.left + aRect.width * 0.5}px`;
+      wave.style.top = `${aRect.top - stageRect.top + aRect.height * 0.5}px`;
+      layer.appendChild(wave);
+    }
+  }
+
+  const hitCount = summary.hitCount >= 2 ? 2 : 1;
+  summary.targetEvents.forEach((ev, idx) => {
+    const enemyEl = stageRoot.querySelector(`[data-enemy-id="${CSS.escape(ev.enemyId)}"]`)                      ;
+    if (!enemyEl) return;
+    if (hitCount === 2) {
+      const hit1 = Math.floor(ev.damage / 2);
+      const hit2 = ev.damage - hit1;
+      spawnHitOnCard(layer, stageRect, enemyEl, primaryKind, hit1, ev.isCountered, ev.counterMult, idx);
+      window.setTimeout(() => {
+        if (!layer.isConnected) return;
+        spawnHitOnCard(layer, stageRect, enemyEl, primaryKind, hit2, ev.isCountered, ev.counterMult, idx + 1);
+      }, 135);
+    } else {
+      spawnHitOnCard(layer, stageRect, enemyEl, primaryKind, ev.damage, ev.isCountered, ev.counterMult, idx);
+    }
+  });
+
+  if (summary.shieldGain > 0) {
+    const shieldStat = document.querySelector('#hud-root .hud-shield-stat');
+    if (shieldStat) {
+      shieldStat.classList.remove('hud-pulse-shield');
+      void (shieldStat               ).offsetWidth;
+      shieldStat.classList.add('hud-pulse-shield');
+    }
+  }
+  if (summary.healGain > 0) {
+    const hpStat = document.querySelector('#hud-root .hud-hp-stat');
+    if (hpStat) {
+      hpStat.classList.remove('hud-pulse-heal');
+      void (hpStat               ).offsetWidth;
+      hpStat.classList.add('hud-pulse-heal');
+    }
+  }
+
+  window.setTimeout(() => {
+    layer.remove();
+  }, 720);
+}
+
+export function playEnemyHitVfx(stageRoot             , damage        )       {
+  if (damage <= 0) return;
+  const vignette = document.createElement('div');
+  vignette.className = 'vfx-player-vignette';
+  vignette.innerHTML = `<div class="vfx-player-hit-pop">-${damage} HP</div>`;
+  stageRoot.appendChild(vignette);
+
+  const hpStat = document.querySelector('#hud-root .hud-hp-stat');
+  if (hpStat) {
+    hpStat.classList.remove('hud-pulse-hurt');
+    void (hpStat               ).offsetWidth;
+    hpStat.classList.add('hud-pulse-hurt');
+  }
+
+  window.setTimeout(() => {
+    vignette.remove();
+  }, 460);
+}

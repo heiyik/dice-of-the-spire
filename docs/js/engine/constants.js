@@ -9,13 +9,13 @@
             
                  
 
-export const SAVE_STORAGE_KEY = 'dice_spire_save_v1';
-export const SAVE_VERSION = 1;
+export const SAVE_STORAGE_KEY = 'dice_spire_save_v2';
+export const SAVE_VERSION = 2;
 
 export const MAX_STAGES = 15;
 export const MAX_EQUIPMENT_SLOTS = 3;
 export const BASE_CONSUMABLE_SLOTS = 2;
-export const BASE_REROLLS_PER_TURN = 2;
+export const BASE_RUN_REROLLS = 2;
 export const STARTING_HP = 70;
 export const STARTING_GOLD = 60;
 

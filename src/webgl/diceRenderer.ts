@@ -509,6 +509,7 @@ interface CombatRig {
   animT: number;
   isAnimating: boolean;
   lastFaceIdx: number;
+  lastNonce: number;
   lastSig: string;
 }
 
@@ -524,27 +525,33 @@ export class CombatDice3DController {
   private rolls: CombatDieRoll[] = [];
   private selected: Set<number> = new Set();
   private rigs: CombatRig[] = [];
-  private lastRollVersion = -1;
   private lastPrevTime = performance.now();
 
   private camPos: Vec3 = [0, 6.2, 5.1];
   private viewProj: Mat4 = new Float32Array(16);
 
   private onToggleDie: (dieIndex: number) => void;
-  private onInspectDie: (dieIndex: number) => void;
+  private onHoldStart: (dieIndex: number) => void;
+  private onHoldEnd: () => void;
   private downX = 0;
   private downY = 0;
+  private activePointerId: number | null = null;
+  private downDieIndex = -1;
+  private holdTimer: number | null = null;
+  private holdTriggered = false;
 
   constructor(
     container: HTMLElement,
     onToggleDie: (dieIndex: number) => void,
-    onInspectDie: (dieIndex: number) => void,
+    onHoldStart: (dieIndex: number) => void,
+    onHoldEnd: () => void,
   ) {
     this.container = container;
     this.onToggleDie = onToggleDie;
-    this.onInspectDie = onInspectDie;
+    this.onHoldStart = onHoldStart;
+    this.onHoldEnd = onHoldEnd;
     this.canvas = setupSizedCanvas(container);
-    this.canvas.style.touchAction = 'manipulation';
+    this.canvas.style.touchAction = 'none';
     this.canvas.setAttribute('data-testid', 'combat-dice-canvas');
     this.bundle = initGL(this.canvas);
 
@@ -555,7 +562,9 @@ export class CombatDice3DController {
     this.resize();
 
     this.canvas.addEventListener('pointerdown', this.handlePointerDown);
-    this.canvas.addEventListener('pointerup', this.handlePointerUp);
+    window.addEventListener('pointermove', this.handlePointerMove);
+    window.addEventListener('pointerup', this.handlePointerUp);
+    window.addEventListener('pointercancel', this.handlePointerCancel);
     this.canvas.addEventListener('contextmenu', this.handleContextMenu);
 
     this.loop(performance.now());
@@ -578,37 +587,48 @@ export class CombatDice3DController {
     }
   }
 
-  public update(dice: Die[], rolls: CombatDieRoll[], selectedIndices: number[], rollVersion: number) {
+  public update(dice: Die[], rolls: CombatDieRoll[], selectedIndices: number[], _rollVersion: number) {
     this.dice = dice;
     this.rolls = rolls;
     this.selected = new Set(selectedIndices);
 
     const count = dice.length;
     const spacing = count >= 7 ? 1.54 : 1.72;
-    const isNewRoll = this.lastRollVersion !== rollVersion;
-    this.lastRollVersion = rollVersion;
 
     if (this.rigs.length !== count) {
-      this.rigs = dice.map((_, i) => ({
-        dieIndex: i,
-        baseX: (i - (count - 1) / 2) * spacing,
-        curX: (i - (count - 1) / 2) * spacing,
-        curY: 0,
-        targetY: 0,
-        curQuat: quatIdentity(),
-        startQuat: quatIdentity(),
-        targetQuat: quatIdentity(),
-        animT: 1,
-        isAnimating: false,
-        lastFaceIdx: -1,
-        lastSig: '',
-      }));
+      this.rigs = dice.map((_, i) => {
+        const prev = this.rigs[i];
+        const targetX = (i - (count - 1) / 2) * spacing;
+        if (prev) {
+          return { ...prev, dieIndex: i, baseX: targetX };
+        }
+        return {
+          dieIndex: i,
+          baseX: targetX,
+          curX: targetX,
+          curY: 0,
+          targetY: 0,
+          curQuat: quatIdentity(),
+          startQuat: quatIdentity(),
+          targetQuat: quatIdentity(),
+          animT: 1,
+          isAnimating: false,
+          lastFaceIdx: -1,
+          lastNonce: -1,
+          lastSig: '',
+        };
+      });
     }
 
     for (let i = 0; i < count; i += 1) {
       const rig = this.rigs[i];
       const die = dice[i];
-      const roll = rolls.find((r) => r.dieIndex === i) ?? { dieIndex: i, rolledFaceIndex: 0 };
+      const roll = rolls.find((r) => r.dieIndex === i) ?? {
+        dieIndex: i,
+        rolledFaceIndex: 0,
+        rollNonce: 1,
+      };
+      const rollNonce = roll.rollNonce ?? 1;
       rig.baseX = (i - (count - 1) / 2) * spacing;
       rig.targetY = this.selected.has(i) ? 0.36 : 0;
 
@@ -624,9 +644,10 @@ export class CombatDice3DController {
       const yawQ = quatFromAxisAngle([0, 1, 0], subtleYaw);
       const finalTarget = quatNormalize(quatMul(yawQ, baseTop));
 
-      const faceChanged = rig.lastFaceIdx !== roll.rolledFaceIndex;
-      if (isNewRoll || faceChanged || rig.lastSig !== nextSig) {
-        if (isNewRoll || faceChanged) {
+      const isInitial = rig.lastFaceIdx === -1;
+      const nonceChanged = rig.lastNonce !== rollNonce;
+      if (isInitial || nonceChanged || rig.lastSig !== nextSig || rig.lastFaceIdx !== roll.rolledFaceIndex) {
+        if (isInitial || nonceChanged) {
           const spinQ = quatFromEuler(
             Math.PI * (1.2 + (i % 3) * 0.5),
             Math.PI * (0.8 + (i % 2) * 0.6),
@@ -641,8 +662,49 @@ export class CombatDice3DController {
           rig.targetQuat = finalTarget;
         }
         rig.lastFaceIdx = roll.rolledFaceIndex;
+        rig.lastNonce = rollNonce;
         rig.lastSig = nextSig;
       }
+    }
+  }
+
+  private pickDieAtClient(clientX: number, clientY: number): number {
+    const rect = this.canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return -1;
+    if (clientX < rect.left || clientX > rect.right || clientY < rect.top || clientY > rect.bottom) {
+      return -1;
+    }
+    const ndcX = ((clientX - rect.left) / rect.width) * 2 - 1;
+    const ndcY = -((clientY - rect.top) / rect.height) * 2 + 1;
+
+    if (this.bundle) {
+      const inv = mat4Invert(this.viewProj);
+      if (!inv) return -1;
+      const ray = unprojectRay(ndcX, ndcY, inv);
+      let bestT = Infinity;
+      let bestDie = -1;
+
+      for (const rig of this.rigs) {
+        const hit = intersectRayDie(ray.origin, ray.dir, [rig.curX, rig.curY, 0], rig.curQuat, 0.72);
+        if (hit && hit.t < bestT) {
+          bestT = hit.t;
+          bestDie = rig.dieIndex;
+        }
+      }
+      return bestDie;
+    }
+
+    if (this.dice.length > 0) {
+      const relX = (clientX - rect.left) / rect.width;
+      return Math.min(this.dice.length - 1, Math.max(0, Math.floor(relX * this.dice.length)));
+    }
+    return -1;
+  }
+
+  private clearHoldTimer() {
+    if (this.holdTimer !== null) {
+      window.clearTimeout(this.holdTimer);
+      this.holdTimer = null;
     }
   }
 
@@ -651,39 +713,66 @@ export class CombatDice3DController {
   };
 
   private handlePointerDown = (e: PointerEvent) => {
+    if (e.button === 2) {
+      e.preventDefault();
+      return;
+    }
+    this.clearHoldTimer();
+    this.activePointerId = e.pointerId;
     this.downX = e.clientX;
     this.downY = e.clientY;
+    this.holdTriggered = false;
+    this.downDieIndex = this.pickDieAtClient(e.clientX, e.clientY);
+
+    if (this.downDieIndex >= 0) {
+      const heldIdx = this.downDieIndex;
+      this.holdTimer = window.setTimeout(() => {
+        this.holdTimer = null;
+        if (this.destroyed || this.activePointerId === null) return;
+        this.holdTriggered = true;
+        this.onHoldStart(heldIdx);
+      }, 280);
+    }
+  };
+
+  private handlePointerMove = (e: PointerEvent) => {
+    if (this.activePointerId !== e.pointerId) return;
+    if (!this.holdTriggered && Math.hypot(e.clientX - this.downX, e.clientY - this.downY) > 12) {
+      this.clearHoldTimer();
+    }
   };
 
   private handlePointerUp = (e: PointerEvent) => {
-    if (Math.hypot(e.clientX - this.downX, e.clientY - this.downY) > 14) return;
-    const rect = this.canvas.getBoundingClientRect();
-    const ndcX = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-    const ndcY = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+    if (this.activePointerId !== e.pointerId) return;
+    this.clearHoldTimer();
+    const wasHold = this.holdTriggered;
+    const dist = Math.hypot(e.clientX - this.downX, e.clientY - this.downY);
+    const dieIdx = this.downDieIndex;
+    this.activePointerId = null;
+    this.downDieIndex = -1;
+    this.holdTriggered = false;
 
-    if (this.bundle) {
-      const inv = mat4Invert(this.viewProj);
-      if (!inv) return;
-      const ray = unprojectRay(ndcX, ndcY, inv);
-      let bestT = Infinity;
-      let bestDie = -1;
+    if (wasHold) {
+      this.onHoldEnd();
+      return;
+    }
+    if (e.button === 2 || dist > 14) return;
+    const hitUp = this.pickDieAtClient(e.clientX, e.clientY);
+    const picked = hitUp >= 0 ? hitUp : dieIdx;
+    if (picked >= 0) {
+      this.onToggleDie(picked);
+    }
+  };
 
-      for (const rig of this.rigs) {
-        const hit = intersectRayDie(ray.origin, ray.dir, [rig.curX, rig.curY, 0], rig.curQuat, 0.68);
-        if (hit && hit.t < bestT) {
-          bestT = hit.t;
-          bestDie = rig.dieIndex;
-        }
-      }
-      if (bestDie >= 0) {
-        if (e.button === 2) this.onInspectDie(bestDie);
-        else this.onToggleDie(bestDie);
-      }
-    } else if (this.dice.length > 0) {
-      const relX = (e.clientX - rect.left) / rect.width;
-      const idx = Math.min(this.dice.length - 1, Math.max(0, Math.floor(relX * this.dice.length)));
-      if (e.button === 2) this.onInspectDie(idx);
-      else this.onToggleDie(idx);
+  private handlePointerCancel = (e: PointerEvent) => {
+    if (this.activePointerId !== e.pointerId) return;
+    this.clearHoldTimer();
+    const wasHold = this.holdTriggered;
+    this.activePointerId = null;
+    this.downDieIndex = -1;
+    this.holdTriggered = false;
+    if (wasHold) {
+      this.onHoldEnd();
     }
   };
 
@@ -782,6 +871,7 @@ export class CombatDice3DController {
         const roll = this.rolls.find((r) => r.dieIndex === rig.dieIndex) ?? {
           dieIndex: rig.dieIndex,
           rolledFaceIndex: 0,
+          rollNonce: 1,
         };
         const effFaces: DieFace[] = die.faces.map((f, idx) =>
           idx === roll.rolledFaceIndex ? resolveEffectiveFace(roll, die) : f,
@@ -801,7 +891,11 @@ export class CombatDice3DController {
         const size = Math.min(slotW * 0.78, h * 0.65);
         for (let i = 0; i < this.dice.length; i += 1) {
           const die = this.dice[i];
-          const roll = this.rolls.find((r) => r.dieIndex === i) ?? { dieIndex: i, rolledFaceIndex: 0 };
+          const roll = this.rolls.find((r) => r.dieIndex === i) ?? {
+            dieIndex: i,
+            rolledFaceIndex: 0,
+            rollNonce: 1,
+          };
           const eff = resolveEffectiveFace(roll, die);
           const faceImg = drawFaceCanvas(eff, Boolean(die.isVirtual), 160);
           const x = slotW * i + (slotW - size) / 2;
@@ -819,12 +913,15 @@ export class CombatDice3DController {
 
   public destroy() {
     this.destroyed = true;
+    this.clearHoldTimer();
     cancelAnimationFrame(this.rafId);
     this.ro.disconnect();
     window.removeEventListener('resize', this.onWindowResize);
     window.removeEventListener('orientationchange', this.onWindowResize);
     this.canvas.removeEventListener('pointerdown', this.handlePointerDown);
-    this.canvas.removeEventListener('pointerup', this.handlePointerUp);
+    window.removeEventListener('pointermove', this.handlePointerMove);
+    window.removeEventListener('pointerup', this.handlePointerUp);
+    window.removeEventListener('pointercancel', this.handlePointerCancel);
     this.canvas.removeEventListener('contextmenu', this.handleContextMenu);
     if (this.bundle) disposeGLBundle(this.bundle);
     this.bundle = null;

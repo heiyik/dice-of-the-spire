@@ -2,9 +2,10 @@ import { generateShopConsumableOffers, createConsumableInstance } from './catalo
 import { EQUIPMENT_CATALOG, generateShopEquipmentOffers, getEquipmentById } from './catalog/equipment';
 import { generateRandomEvent } from './catalog/events';
 import { generateFaceRewardChoices } from './catalog/faces';
-import { applyHeal, startCombat } from './combat';
+import { applyHeal, getMaxRerolls, startCombat } from './combat';
 import {
   BASE_CONSUMABLE_SLOTS,
+  BASE_RUN_REROLLS,
   MAX_EQUIPMENT_SLOTS,
   MAX_STAGES,
   SAVE_STORAGE_KEY,
@@ -52,6 +53,7 @@ export function createNewRun(seed = Date.now(), rng: () => number = Math.random)
     hp: STARTING_HP,
     shield: 0,
     gold: STARTING_GOLD,
+    rerollsLeft: BASE_RUN_REROLLS,
     dice: createStartingDice(),
     equipment: [],
     consumables: [createConsumableInstance('ruby_potion')],
@@ -237,7 +239,11 @@ export function selectRouteOption(
     case 'shop':
       return openShopState(baseRun, rng);
     case 'rest':
-      return { ...baseRun, phase: 'rest' };
+      return {
+        ...baseRun,
+        phase: 'rest',
+        rerollsLeft: Math.max(baseRun.rerollsLeft, getMaxRerolls(baseRun.equipment)),
+      };
     case 'event':
       return { ...baseRun, phase: 'event', event: generateRandomEvent(rng) };
   }
@@ -313,11 +319,17 @@ export function buyShopEquipment(run: RunState, offerIndex: number): RunState {
     }
   }
 
+  let nextRerolls = run.rerollsLeft;
+  if (item.effects.maxRerollBonus && item.effects.maxRerollBonus > 0) {
+    nextRerolls += item.effects.maxRerollBonus;
+  }
+
   return {
     ...run,
     gold: run.gold - item.price,
     maxHp: nextMaxHp,
     hp: nextHp,
+    rerollsLeft: nextRerolls,
     equipment: [...run.equipment, item],
     stats: { ...run.stats, goldSpent: run.stats.goldSpent + item.price },
     shop: {

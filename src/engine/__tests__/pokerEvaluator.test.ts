@@ -281,3 +281,22 @@ test('enforces Fire>Wood>Water>Fire, Light>Undead counters, Rings, Tomes, Prism,
   assert.equal(richEval.prismElementBonus, 4);
   assert.equal(richEval.targetPreviews[0].counterMult, 1.6);
 });
+
+test('supports 1-4 dice hands (High Card through Four of a Kind) with single-color elements', () => {
+  const woodCtx = makeBaseCtx([makeEnemy('w1', 'wood')]);
+  const oneRuby = evaluateHand([makeFixedFace(5, 'ruby')], woodCtx).best;
+  assert.equal(oneRuby.handType, 'high_card');
+  assert.deepEqual(oneRuby.attackElements, ['fire']);
+
+  const twoPair = evaluateHand(
+    [makeFixedFace(2, 'ruby'), makeFixedFace(2, 'ruby'), makeFixedFace(5, 'ruby'), makeFixedFace(5, 'ruby')],
+    woodCtx,
+  ).best;
+  assert.equal(twoPair.handType, 'two_pair');
+  assert.deepEqual(twoPair.attackElements, ['fire']);
+
+  const mixedPair = evaluateHand([makeFixedFace(3, 'ruby'), makeFixedFace(3, 'sapphire')], woodCtx).best;
+  assert.equal(mixedPair.handType, 'one_pair');
+  assert.deepEqual(mixedPair.attackElements, []);
+});
+

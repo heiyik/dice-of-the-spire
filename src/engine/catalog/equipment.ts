@@ -216,6 +216,18 @@ export const EQUIPMENT_CATALOG: EquipmentItem[] = [
       nonElementalFinalMult: 0.8,
     },
   },
+  {
+    id: 'perpetual_hourglass',
+    tier: 3,
+    price: EQUIPMENT_PRICE_BY_TIER[3],
+    nameKey: 'equip.perpetual_hourglass.name',
+    descKey: 'equip.perpetual_hourglass.desc',
+    drawbackKey: 'equip.perpetual_hourglass.drawback',
+    effects: {
+      minRerollsPerStage: 1,
+      maxHpBonus: -10,
+    },
+  },
 
   // === TIER 4 ===
   {
@@ -227,7 +239,7 @@ export const EQUIPMENT_CATALOG: EquipmentItem[] = [
     drawbackKey: 'equip.gambler_pocketwatch.drawback',
     effects: {
       allHandMult: 1.45,
-      rerollBonus: 1,
+      maxRerollBonus: 1,
       turnEndSelfDamage: 3,
       healMultiplierDelta: -0.25,
     },
@@ -242,7 +254,7 @@ export const EQUIPMENT_CATALOG: EquipmentItem[] = [
     effects: {
       shieldDamageRatio: 0.75,
       shieldGainDelta: 3,
-      rerollBonus: -1,
+      maxRerollBonus: -1,
     },
   },
   {

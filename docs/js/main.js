@@ -1,8 +1,11 @@
 import { soundEngine } from './audio/soundEngine.js';
+import { CONSUMABLE_CATALOG } from './engine/catalog/consumables.js';
+import { getEquipmentById } from './engine/catalog/equipment.js';
 import {
   getAllCombatDice,
-  playSelectedHand,
   rerollDice,
+  resolveEnemyTurnStep,
+  resolvePlayerAttackStep,
   setPreferredHandOverride,
   toggleSelectDie,
   useConsumableInCombat,
@@ -42,16 +45,19 @@ import {
             
                         
 import { toggleLocale } from './ui/i18n.js';
+import { playAttackVfx, playEnemyHitVfx } from './ui/vfxOverlay.js';
 import {
   renderCombatShellHtml,
   renderConsumableDetailModalHtml,
   renderCustomizeShellHtml,
   renderDeckInspectorModalHtml,
+  renderDieHoldPopoverHtml,
   renderDiscardConfirmModalHtml,
   renderEquipModalHtml,
   renderEventHtml,
   renderFaceRewardHtml,
   renderHelpModalHtml,
+  renderItemHoldTooltipHtml,
   renderRestHtml,
   renderRotateOverlayHtml,
   renderRouteSelectHtml,
@@ -84,6 +90,7 @@ class GameApp {
           hudRoot              ;
           stageBody              ;
           modalRoot              ;
+          holdOverlayRoot              ;
 
           savedRun                  = loadSavedRun();
           run                  = null;
@@ -95,6 +102,15 @@ class GameApp {
           rotateDismissed = false;
           modal             = { kind: 'none' };
           combatWinTimer                = null;
+          vfxTimer                = null;
+          isVfxBusy = false;
+
+          itemHoldTimer                = null;
+          holdDownX = 0;
+          holdDownY = 0;
+          holdPointerId                = null;
+          suppressNextClick = false;
+          suppressResetTimer                = null;
 
           showcaseCtrl                                 = null;
           combatCtrl                                = null;
@@ -109,6 +125,7 @@ class GameApp {
           <header id="hud-root"></header>
           <div id="stage-body" class="stage-body"></div>
           <div id="modal-root"></div>
+          <div id="hold-overlay-root" class="hold-overlay-root"></div>
         </main>
       </div>
     `;
@@ -117,11 +134,102 @@ class GameApp {
     this.hudRoot = document.getElementById('hud-root') ;
     this.stageBody = document.getElementById('stage-body') ;
     this.modalRoot = document.getElementById('modal-root') ;
+    this.holdOverlayRoot = document.getElementById('hold-overlay-root') ;
 
     this.root.addEventListener('click', this.handleClick);
+    this.root.addEventListener('pointerdown', this.handleHoldPointerDown);
+    window.addEventListener('pointermove', this.handleHoldPointerMove);
+    window.addEventListener('pointerup', this.handleHoldPointerEnd);
+    window.addEventListener('pointercancel', this.handleHoldPointerEnd);
+    this.root.addEventListener('contextmenu', this.handleHoldContextMenu);
     document.addEventListener('fullscreenchange', () => this.render(this.run === null));
     this.render(true);
   }
+
+          clearItemHoldTimer() {
+    if (this.itemHoldTimer !== null) {
+      window.clearTimeout(this.itemHoldTimer);
+      this.itemHoldTimer = null;
+    }
+  }
+
+          showDieHoldOverlay(dieIdx        ) {
+    if (!this.run?.combat) return;
+    const allDice = getAllCombatDice(this.run);
+    const die = allDice[dieIdx];
+    if (!die) return;
+    const roll = this.run.combat.rolls.find((r) => r.dieIndex === dieIdx);
+    this.holdOverlayRoot.innerHTML = renderDieHoldPopoverHtml(die, roll?.rolledFaceIndex ?? 0);
+  }
+
+          clearHoldOverlay() {
+    if (this.holdOverlayRoot) {
+      this.holdOverlayRoot.innerHTML = '';
+    }
+  }
+
+          handleHoldContextMenu = (e            ) => {
+    const target = e.target               ;
+    if (target.closest('[data-hold-equip], [data-hold-cons]')) {
+      e.preventDefault();
+    }
+  };
+
+          handleHoldPointerDown = (e              ) => {
+    if (e.button === 2) return;
+    const target = e.target               ;
+    if (target.closest('[data-buy-equip], [data-buy-cons]')) return;
+    const holdEl = target.closest('[data-hold-equip], [data-hold-cons]')                      ;
+    if (!holdEl) return;
+
+    this.clearItemHoldTimer();
+    this.holdPointerId = e.pointerId;
+    this.holdDownX = e.clientX;
+    this.holdDownY = e.clientY;
+
+    const eqId = holdEl.dataset.holdEquip;
+    const consId = holdEl.dataset.holdCons;
+
+    this.itemHoldTimer = window.setTimeout(() => {
+      this.itemHoldTimer = null;
+      if (this.holdPointerId === null) return;
+      if (eqId) {
+        const eq = getEquipmentById(eqId);
+        this.holdOverlayRoot.innerHTML = renderItemHoldTooltipHtml(eq);
+        this.suppressNextClick = true;
+      } else if (consId) {
+        const tmpl = CONSUMABLE_CATALOG.find((c) => c.id === consId);
+        if (tmpl) {
+          this.holdOverlayRoot.innerHTML = renderItemHoldTooltipHtml({
+            ...tmpl,
+            instanceId: 'preview',
+          });
+          this.suppressNextClick = true;
+        }
+      }
+    }, 250);
+  };
+
+          handleHoldPointerMove = (e              ) => {
+    if (this.holdPointerId !== e.pointerId) return;
+    if (Math.hypot(e.clientX - this.holdDownX, e.clientY - this.holdDownY) > 12) {
+      this.clearItemHoldTimer();
+    }
+  };
+
+          handleHoldPointerEnd = (e              ) => {
+    if (this.holdPointerId !== e.pointerId) return;
+    this.clearItemHoldTimer();
+    this.holdPointerId = null;
+    this.clearHoldOverlay();
+    if (this.suppressNextClick) {
+      if (this.suppressResetTimer !== null) window.clearTimeout(this.suppressResetTimer);
+      this.suppressResetTimer = window.setTimeout(() => {
+        this.suppressNextClick = false;
+        this.suppressResetTimer = null;
+      }, 150);
+    }
+  };
 
           isTouchMobile()          {
     if (typeof window === 'undefined') return false;
@@ -173,11 +281,24 @@ class GameApp {
     this.customizerCtrl = null;
   }
 
+          cancelPendingCombatTimers() {
+    if (this.combatWinTimer !== null) {
+      window.clearTimeout(this.combatWinTimer);
+      this.combatWinTimer = null;
+    }
+    if (this.vfxTimer !== null) {
+      window.clearTimeout(this.vfxTimer);
+      this.vfxTimer = null;
+    }
+    this.isVfxBusy = false;
+  }
+
           isCombatTransitioning()          {
     return Boolean(
-      this.run?.phase === 'combat' &&
-        this.run.combat &&
-        this.run.combat.enemies.every((e) => e.hp <= 0),
+      this.isVfxBusy ||
+        (this.run?.phase === 'combat' &&
+          this.run.combat &&
+          this.run.combat.enemies.every((e) => e.hp <= 0)),
     );
   }
 
@@ -208,7 +329,7 @@ class GameApp {
           if (this.run) {
             this.setRun(advanceAfterCombatWin(this.run));
           }
-        }, 450);
+        }, 650);
       }
     }
 
@@ -257,10 +378,8 @@ class GameApp {
           this.combatCtrl = new CombatDice3DController(
             host,
             (dieIdx) => this.handleToggleDie(dieIdx),
-            (dieIdx) => {
-              this.modal = { kind: 'deck', dieIndex: dieIdx };
-              this.renderModal();
-            },
+            (dieIdx) => this.showDieHoldOverlay(dieIdx),
+            () => this.clearHoldOverlay(),
           );
         }
       } else if (run.phase === 'customize') {
@@ -285,13 +404,12 @@ class GameApp {
 
     // Update phase bodies
     if (run.phase === 'combat' && run.combat) {
-      const { arenaHtml, badgesHtml, stripHtml, bottomHtml } = updateCombatPanelsHtml(
+      const { arenaHtml, badgesHtml, bottomHtml } = updateCombatPanelsHtml(
         run,
         this.selectedEnemyId,
       );
       document.getElementById('combat-arena') .innerHTML = arenaHtml;
       document.getElementById('combat-turn-badges') .innerHTML = badgesHtml;
-      document.getElementById('combat-dice-strip') .innerHTML = stripHtml;
       document.getElementById('combat-bottom') .innerHTML = bottomHtml;
 
       const allDice = getAllCombatDice(run);
@@ -393,6 +511,11 @@ class GameApp {
   }
 
           handleClick = (e            ) => {
+    if (this.suppressNextClick) {
+      this.suppressNextClick = false;
+      return;
+    }
+
     const target = e.target               ;
 
     // 1. Check specific data attributes via closest()
@@ -460,6 +583,8 @@ class GameApp {
         if (this.isTouchMobile()) {
           void this.enterMobileLandscapeFullscreen();
         }
+        this.cancelPendingCombatTimers();
+        this.clearHoldOverlay();
         clearSavedRun();
         this.selectedEnemyId = null;
         this.modal = { kind: 'none' };
@@ -473,6 +598,8 @@ class GameApp {
         if (this.isTouchMobile()) {
           void this.enterMobileLandscapeFullscreen();
         }
+        this.cancelPendingCombatTimers();
+        this.clearHoldOverlay();
         this.rollVersion += 1;
         this.setRun(this.savedRun, true);
         return;
@@ -489,7 +616,7 @@ class GameApp {
       // Combat actions
       if (action === 'reroll-selected' && this.run.combat && !this.isCombatTransitioning()) {
         const indices = this.run.combat.selectedDiceIndices;
-        if (indices.length > 0) {
+        if (this.run.rerollsLeft > 0 && indices.length >= 1 && indices.length <= 5) {
           this.rollVersion += 1;
           soundEngine.diceRoll();
           this.setRun(rerollDice(this.run, indices));
@@ -497,30 +624,49 @@ class GameApp {
         return;
       }
 
-      if (action === 'reroll-unselected' && this.run.combat && !this.isCombatTransitioning()) {
-        const allLen = getAllCombatDice(this.run).length;
-        const sel = new Set(this.run.combat.selectedDiceIndices);
-        const rest = Array.from({ length: allLen }, (_, i) => i).filter((i) => !sel.has(i));
-        if (rest.length > 0) {
-          this.rollVersion += 1;
-          soundEngine.diceRoll();
-          this.setRun(rerollDice(this.run, rest));
-        }
-        return;
-      }
-
       if (action === 'play-hand' && this.run.combat && !this.isCombatTransitioning()) {
+        if (
+          this.run.combat.selectedDiceIndices.length < 1 ||
+          this.run.combat.selectedDiceIndices.length > 5
+        ) {
+          return;
+        }
         const living = this.run.combat.enemies.filter((x) => x.hp > 0);
         const targetId =
           living.find((x) => x.id === this.selectedEnemyId)?.id ?? living[0]?.id ?? null;
-        const next = playSelectedHand(this.run, targetId);
-        const summary = next.combat?.lastPlayedSummary;
+
+        this.clearHoldOverlay();
+        this.isVfxBusy = true;
+        const afterAttack = resolvePlayerAttackStep(this.run, targetId);
+        const summary = afterAttack.combat?.lastPlayedSummary;
         if (summary) {
           if (summary.counteredEnemyIds.length > 0) soundEngine.elementCrit();
+          else if (summary.isAoe) soundEngine.aoeBlast();
           else soundEngine.attackHit();
         }
-        this.rollVersion += 1;
-        this.setRun(next);
+
+        this.setRun(afterAttack);
+        playAttackVfx(this.stageBody, summary);
+
+        const allDead = afterAttack.combat?.enemies.every((e) => e.hp <= 0) ?? false;
+        if (afterAttack.phase === 'combat' && afterAttack.combat && !allDead) {
+          this.vfxTimer = window.setTimeout(() => {
+            this.vfxTimer = null;
+            this.isVfxBusy = false;
+            if (!this.run || this.run.phase !== 'combat' || !this.run.combat) return;
+            const afterEnemy = resolveEnemyTurnStep(this.run);
+            this.rollVersion += 1;
+            this.setRun(afterEnemy);
+            const hurtDmg = afterEnemy.combat?.lastEnemyDamageToPlayer ?? 0;
+            if (hurtDmg > 0) {
+              playEnemyHitVfx(this.stageBody, hurtDmg);
+            } else if (afterEnemy.phase === 'combat') {
+              soundEngine.diceRoll();
+            }
+          }, 460);
+        } else {
+          this.isVfxBusy = false;
+        }
         return;
       }
 
@@ -699,20 +845,7 @@ class GameApp {
       }
     }
 
-    // 4. Combat Strip & Enemy clicks
-    const inspectEl = target.closest('[data-inspect-die]')                      ;
-    if (inspectEl) {
-      this.modal = { kind: 'deck', dieIndex: Number(inspectEl.dataset.inspectDie ) };
-      this.renderModal();
-      return;
-    }
-
-    const dieChipEl = target.closest('[data-die-idx]')                      ;
-    if (dieChipEl) {
-      this.handleToggleDie(Number(dieChipEl.dataset.dieIdx ));
-      return;
-    }
-
+    // 4. Combat Enemy Target & Alt Hand clicks
     const enemyEl = target.closest('[data-enemy-id]')                      ;
     if (enemyEl) {
       this.selectedEnemyId = enemyEl.dataset.enemyId ;

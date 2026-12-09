@@ -25,11 +25,11 @@
   --suit-topaz: #d49017;
   --elem-undead: #6b4e71;
 
-  /* Tier Badges */
-  --tier-1: #9f6030;
-  --tier-2: #627285;
-  --tier-3: #c98a18;
-  --tier-4: #a81b2d;
+  /* Rarity Badges (Common / Rare / Epic / Legendary) */
+  --tier-1: #6b7280;
+  --tier-2: #2563eb;
+  --tier-3: #9333ea;
+  --tier-4: #d97706;
 
   /* Semantic */
   --danger: #b42318;

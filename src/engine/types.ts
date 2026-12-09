@@ -73,7 +73,8 @@ export interface EquipmentEffects {
   startCombatSelfDamage?: number;
   turnStartSelfDamage?: number;
   turnEndSelfDamage?: number;
-  rerollBonus?: number;
+  maxRerollBonus?: number;
+  minRerollsPerStage?: number;
   healMultiplierDelta?: number;
   winHeal?: number;
   finalDamageMult?: number;
@@ -162,6 +163,7 @@ export interface EnemyState {
 export interface CombatDieRoll {
   dieIndex: number;
   rolledFaceIndex: number; // 0..5
+  rollNonce: number;
   overrideRank?: RankValue;
   overrideSuit?: SuitColor;
   rerollChargeTriggered?: boolean;
@@ -208,6 +210,25 @@ export interface HandEvaluationResult {
   alternatives: HandEvaluation[];
 }
 
+export interface LastPlayedSummary {
+  eventId: number;
+  handType: PokerHandType;
+  totalDamage: number;
+  attackElements: ElementType[];
+  counteredEnemyIds: string[];
+  isAoe: boolean;
+  hitCount: number;
+  shieldGain: number;
+  healGain: number;
+  selfDamage: number;
+  targetEvents: {
+    enemyId: string;
+    damage: number;
+    isCountered: boolean;
+    counterMult: number;
+  }[];
+}
+
 export interface CombatState {
   stage: number;
   isElite: boolean;
@@ -217,8 +238,7 @@ export interface CombatState {
   rolls: CombatDieRoll[];
   virtualDie: Die | null;
   selectedDiceIndices: number[];
-  rerollsLeft: number;
-  nextTurnRerollModifier: number;
+  lastPlayedIndices: number[];
   playerWeakTurns: number;
   handPlayedThisTurn: boolean;
   activeTurnInfusedElements: ElementType[];
@@ -227,12 +247,8 @@ export interface CombatState {
   preferredHandOverride: PokerHandType | null;
   combatLog: CombatLogEntry[];
   goldEarnedInCombat: number;
-  lastPlayedSummary?: {
-    handType: PokerHandType;
-    totalDamage: number;
-    attackElements: ElementType[];
-    counteredEnemyIds: string[];
-  };
+  lastPlayedSummary?: LastPlayedSummary;
+  lastEnemyDamageToPlayer?: number;
 }
 
 export interface CombatLogEntry {
@@ -316,6 +332,7 @@ export interface RunState {
   hp: number;
   shield: number;
   gold: number;
+  rerollsLeft: number;
   dice: Die[];
   equipment: EquipmentItem[];
   consumables: ConsumableItem[];

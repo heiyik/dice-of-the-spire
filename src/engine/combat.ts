@@ -1,6 +1,6 @@
 import { ENEMY_ARCHETYPES, generateEncounterEnemies, instantiateEnemy } from './catalog/enemies';
 import {
-  BASE_REROLLS_PER_TURN,
+  BASE_RUN_REROLLS,
   createVirtualDie,
 } from './constants';
 import { evaluateHand, type EvalContext } from './pokerEvaluator';
@@ -20,6 +20,8 @@ import type {
 } from './types';
 
 let logCounter = 1;
+let vfxEventCounter = 1;
+
 function makeLog(key: string, params?: Record<string, string | number>) {
   logCounter += 1;
   return { id: `log_${Date.now()}_${logCounter}`, key, params };
@@ -60,12 +62,12 @@ export function computeShieldDelta(equipment: EquipmentItem[]): number {
   return delta;
 }
 
-export function computeBaseRerolls(equipment: EquipmentItem[]): number {
+export function getMaxRerolls(equipment: EquipmentItem[]): number {
   let bonus = 0;
   for (const eq of equipment) {
-    if (eq.effects.rerollBonus) bonus += eq.effects.rerollBonus;
+    if (eq.effects.maxRerollBonus) bonus += eq.effects.maxRerollBonus;
   }
-  return Math.max(0, BASE_REROLLS_PER_TURN + bonus);
+  return Math.max(1, BASE_RUN_REROLLS + bonus);
 }
 
 export function applyHeal(run: RunState, rawAmount: number): { run: RunState; actualHealed: number } {
@@ -108,6 +110,7 @@ function rollDiceArray(
     return {
       dieIndex: idx,
       rolledFaceIndex: faceIdx,
+      rollNonce: 1,
       rerollChargeTriggered: isCharge,
     };
   });
@@ -125,14 +128,18 @@ export function startCombat(
 
   let startShield = 0;
   let startSelfDmg = 0;
+  let minRerollsFloor = 0;
   for (const eq of run.equipment) {
     if (eq.effects.startCombatShield) startShield += eq.effects.startCombatShield;
     if (eq.effects.startCombatSelfDamage) startSelfDmg += eq.effects.startCombatSelfDamage;
+    if (eq.effects.minRerollsPerStage) {
+      minRerollsFloor = Math.max(minRerollsFloor, eq.effects.minRerollsPerStage);
+    }
   }
 
   const nextHp = Math.max(1, run.hp - startSelfDmg);
   const { rolls, rerollCharges } = rollDiceArray(run.dice, rng);
-  const rerollsLeft = computeBaseRerolls(run.equipment) + rerollCharges;
+  const nextRerollsLeft = Math.max(run.rerollsLeft, minRerollsFloor) + rerollCharges;
 
   const combat: CombatState = {
     stage,
@@ -143,8 +150,7 @@ export function startCombat(
     rolls,
     virtualDie: null,
     selectedDiceIndices: [],
-    rerollsLeft,
-    nextTurnRerollModifier: 0,
+    lastPlayedIndices: [],
     playerWeakTurns: 0,
     handPlayedThisTurn: false,
     activeTurnInfusedElements: [],
@@ -153,6 +159,7 @@ export function startCombat(
     preferredHandOverride: null,
     combatLog: [makeLog('log.combat_start', { stage })],
     goldEarnedInCombat: 0,
+    lastEnemyDamageToPlayer: 0,
   };
 
   return {
@@ -160,6 +167,7 @@ export function startCombat(
     phase: 'combat',
     hp: nextHp,
     shield: startShield,
+    rerollsLeft: nextRerollsLeft,
     combat,
   };
 }
@@ -176,8 +184,6 @@ export function toggleSelectDie(run: RunState, dieIndex: number): RunState {
     next = current.filter((i) => i !== dieIndex);
   } else {
     if (current.length >= 5) {
-      // Drop oldest selection if player taps a 6th die? Better: replace earliest or stay capped?
-      // Keeping capped at 5 prevents accidental deselection; let's keep capped at 5 cleanly.
       return run;
     }
     next = [...current, dieIndex];
@@ -212,12 +218,16 @@ export function rerollDice(
   targetIndices: number[],
   rng: () => number = Math.random,
 ): RunState {
-  if (!run.combat || run.combat.rerollsLeft <= 0 || targetIndices.length === 0) {
+  if (!run.combat || run.rerollsLeft <= 0) {
+    return run;
+  }
+  const uniqueTargets = Array.from(new Set(targetIndices)).slice(0, 5);
+  if (uniqueTargets.length === 0 || targetIndices.length > 5) {
     return run;
   }
 
   const dice = getAllCombatDice(run);
-  const rerollSet = new Set(targetIndices);
+  const rerollSet = new Set(uniqueTargets);
   let bonusCharges = 0;
 
   const nextRolls = run.combat.rolls.map((roll) => {
@@ -233,20 +243,22 @@ export function rerollDice(
     return {
       dieIndex: roll.dieIndex,
       rolledFaceIndex: nextFaceIdx,
+      rollNonce: roll.rollNonce + 1,
       rerollChargeTriggered: triggered,
     };
   });
 
   return {
     ...run,
+    rerollsLeft: Math.max(0, run.rerollsLeft - 1 + bonusCharges),
     combat: {
       ...run.combat,
       rolls: nextRolls,
-      rerollsLeft: Math.max(0, run.combat.rerollsLeft - 1 + bonusCharges),
+      selectedDiceIndices: [],
       preferredHandOverride: null,
       combatLog: [
         ...run.combat.combatLog.slice(-14),
-        makeLog('log.reroll', { count: targetIndices.length }),
+        makeLog('log.reroll', { count: uniqueTargets.length }),
       ],
     },
   };
@@ -256,7 +268,13 @@ export function previewSelectedHand(
   run: RunState,
   selectedEnemyId: string | null,
 ): HandEvaluationResult | null {
-  if (!run.combat || run.combat.selectedDiceIndices.length !== 5) return null;
+  if (
+    !run.combat ||
+    run.combat.selectedDiceIndices.length < 1 ||
+    run.combat.selectedDiceIndices.length > 5
+  ) {
+    return null;
+  }
   const allDice = getAllCombatDice(run);
   const faces = run.combat.selectedDiceIndices.map((idx) => {
     const roll = run.combat!.rolls.find((r) => r.dieIndex === idx)!;
@@ -312,7 +330,7 @@ export function useConsumableInCombat(
     ...run,
     consumables: run.consumables.filter((c) => c.instanceId !== instanceId),
   };
-  let combat = { ...nextRun.combat! };
+  const combat = { ...nextRun.combat! };
   let enemies = combat.enemies.map((e) => ({ ...e }));
 
   const findTarget = (): EnemyState | undefined =>
@@ -320,7 +338,7 @@ export function useConsumableInCombat(
 
   switch (item.id) {
     case 'hourglass': {
-      combat.rerollsLeft += 1;
+      nextRun.rerollsLeft += 1;
       break;
     }
     case 'ruby_potion': {
@@ -399,7 +417,7 @@ export function useConsumableInCombat(
       combat.virtualDie = virtualDie;
       combat.rolls = [
         ...combat.rolls.filter((r) => r.dieIndex !== 6),
-        { dieIndex: 6, rolledFaceIndex: rolledIdx },
+        { dieIndex: 6, rolledFaceIndex: rolledIdx, rollNonce: 1 },
       ];
       nextRun.hp = Math.max(0, nextRun.hp - 5);
       break;
@@ -441,12 +459,15 @@ export function useConsumableInCombat(
   return nextRun;
 }
 
-export function playSelectedHand(
+export function resolvePlayerAttackStep(
   run: RunState,
   selectedEnemyId: string | null,
-  rng: () => number = Math.random,
 ): RunState {
-  if (!run.combat || run.combat.selectedDiceIndices.length !== 5) {
+  if (
+    !run.combat ||
+    run.combat.selectedDiceIndices.length < 1 ||
+    run.combat.selectedDiceIndices.length > 5
+  ) {
     return run;
   }
 
@@ -454,8 +475,9 @@ export function playSelectedHand(
   if (!preview) return run;
 
   const evalResult = preview.best;
+  const playedIndices = [...run.combat.selectedDiceIndices];
   let nextRun = { ...run };
-  let combat = { ...nextRun.combat! };
+  const combat = { ...nextRun.combat! };
 
   // Update stats & scaling equipment
   const nextScaling = { ...nextRun.scalingBonuses };
@@ -472,9 +494,21 @@ export function playSelectedHand(
     highestSingleHandDamage: Math.max(nextRun.stats.highestSingleHandDamage, evalResult.totalEffectiveDamage),
   };
 
-  // Player self-damage, shield, heal, gold
-  if (evalResult.selfDamage > 0) {
-    nextRun.hp = Math.max(0, nextRun.hp - evalResult.selfDamage);
+  // Player self-damage + astral_omni reroll penalty
+  let extraHpPenalty = 0;
+  if (evalResult.nextTurnRerollPenalty < 0) {
+    const needed = Math.abs(evalResult.nextTurnRerollPenalty);
+    const taken = Math.min(nextRun.rerollsLeft, needed);
+    nextRun.rerollsLeft -= taken;
+    const unpaid = needed - taken;
+    if (unpaid > 0) {
+      extraHpPenalty = unpaid * 4;
+    }
+  }
+
+  const totalSelfDmg = evalResult.selfDamage + extraHpPenalty;
+  if (totalSelfDmg > 0) {
+    nextRun.hp = Math.max(0, nextRun.hp - totalSelfDmg);
   }
   if (evalResult.clearAllShield) {
     nextRun.shield = 0;
@@ -483,7 +517,6 @@ export function playSelectedHand(
     nextRun.shield += evalResult.shieldGain;
   }
   if (evalResult.healGain > 0) {
-    // evalResult.healGain already includes heal multiplier!
     nextRun.hp = Math.min(nextRun.maxHp, nextRun.hp + evalResult.healGain);
   }
   if (evalResult.goldGain > 0) {
@@ -493,7 +526,7 @@ export function playSelectedHand(
 
   // Apply damage & statuses to enemies
   const previewMap = new Map(evalResult.targetPreviews.map((p) => [p.enemyId, p]));
-  let enemies = combat.enemies.map((enemy) => {
+  const enemies = combat.enemies.map((enemy) => {
     const targetInfo = previewMap.get(enemy.id);
     if (!targetInfo || enemy.hp <= 0) return enemy;
 
@@ -522,13 +555,28 @@ export function playSelectedHand(
     return updated;
   });
 
+  vfxEventCounter += 1;
   combat.enemies = enemies;
-  combat.nextTurnRerollModifier += evalResult.nextTurnRerollPenalty;
+  combat.lastPlayedIndices = playedIndices;
+  combat.selectedDiceIndices = [];
+  combat.lastEnemyDamageToPlayer = 0;
   combat.lastPlayedSummary = {
+    eventId: vfxEventCounter,
     handType: evalResult.handType,
     totalDamage: evalResult.totalEffectiveDamage,
     attackElements: evalResult.attackElements,
     counteredEnemyIds: evalResult.targetPreviews.filter((t) => t.isCountered).map((t) => t.enemyId),
+    isAoe: evalResult.isAoe,
+    hitCount: evalResult.hitCount,
+    shieldGain: evalResult.shieldGain,
+    healGain: evalResult.healGain,
+    selfDamage: totalSelfDmg,
+    targetEvents: evalResult.targetPreviews.map((p) => ({
+      enemyId: p.enemyId,
+      damage: p.effectiveDamage,
+      isCountered: p.isCountered,
+      counterMult: p.counterMult,
+    })),
   };
   combat.combatLog = [
     ...combat.combatLog.slice(-14),
@@ -548,14 +596,14 @@ export function playSelectedHand(
     return finalizeCombatVictory(nextRun);
   }
 
-  // === ENEMY TURN ===
-  return resolveEnemyTurn(nextRun, rng);
+  return nextRun;
 }
 
-function resolveEnemyTurn(run: RunState, rng: () => number): RunState {
+export function resolveEnemyTurnStep(run: RunState, rng: () => number = Math.random): RunState {
   if (!run.combat) return run;
   let nextRun = { ...run };
   let combat = { ...nextRun.combat! };
+  const hpBeforeEnemy = nextRun.hp;
 
   // Turn-end self damage (e.g., gambler_pocketwatch)
   for (const eq of nextRun.equipment) {
@@ -631,7 +679,6 @@ function resolveEnemyTurn(run: RunState, rng: () => number): RunState {
       }
     }
 
-    // Advance intent & tick debuffs
     const arch = ENEMY_ARCHETYPES[updated.templateId];
     if (arch && arch.intents.length > 0) {
       const nextPatternIdx = (updated.intentPatternIndex + 1) % arch.intents.length;
@@ -652,13 +699,19 @@ function resolveEnemyTurn(run: RunState, rng: () => number): RunState {
     nextEnemies.push(updated);
   }
 
+  const enemyDmgToPlayer = Math.max(0, hpBeforeEnemy - nextRun.hp);
+
   if (nextRun.hp <= 0) {
-    nextRun.combat = { ...combat, enemies: [...nextEnemies, ...summoned] };
+    nextRun.combat = {
+      ...combat,
+      enemies: [...nextEnemies, ...summoned],
+      lastEnemyDamageToPlayer: enemyDmgToPlayer,
+    };
     return { ...nextRun, hp: 0, phase: 'defeat' };
   }
 
   // === START NEXT PLAYER TURN ===
-  nextRun.shield = 0; // StS style shield expires at start of player turn
+  nextRun.shield = 0; // StS shield expires at start of player turn
   for (const eq of nextRun.equipment) {
     if (eq.effects.turnStartSelfDamage) {
       nextRun.hp = Math.max(0, nextRun.hp - eq.effects.turnStartSelfDamage);
@@ -668,29 +721,72 @@ function resolveEnemyTurn(run: RunState, rng: () => number): RunState {
     return { ...nextRun, hp: 0, phase: 'defeat' };
   }
 
-  const allDice = [...nextRun.dice, ...(combat.virtualDie ? [combat.virtualDie] : [])];
-  const { rolls, rerollCharges } = rollDiceArray(allDice, rng);
-  const rerollsLeft = Math.max(0, computeBaseRerolls(nextRun.equipment) + combat.nextTurnRerollModifier + rerollCharges);
+  // Balatro keep-unplayed dice: re-roll ONLY the dice played last turn!
+  const allDice = getAllCombatDice(nextRun);
+  const playedSet = new Set(combat.lastPlayedIndices);
+  let bonusCharges = 0;
 
+  const nextRolls: CombatDieRoll[] = combat.rolls.map((prevRoll) => {
+    if (!playedSet.has(prevRoll.dieIndex)) {
+      // Unplayed die stays at exact rolled face & nonce (clearing temporary 1-turn overrides)
+      return {
+        dieIndex: prevRoll.dieIndex,
+        rolledFaceIndex: prevRoll.rolledFaceIndex,
+        rollNonce: prevRoll.rollNonce,
+        rerollChargeTriggered: false,
+      };
+    }
+    const die = allDice[prevRoll.dieIndex];
+    const nextFaceIdx = Math.floor(rng() * 6);
+    const face = die?.faces[nextFaceIdx];
+    const isCharge = face?.effect === 'reroll_charge';
+    if (isCharge) {
+      bonusCharges += face.effectValue ?? 1;
+    }
+    return {
+      dieIndex: prevRoll.dieIndex,
+      rolledFaceIndex: nextFaceIdx,
+      rollNonce: prevRoll.rollNonce + 1,
+      rerollChargeTriggered: isCharge,
+    };
+  });
+
+  nextRun.rerollsLeft += bonusCharges;
   combat = {
     ...combat,
     turn: combat.turn + 1,
     enemies: [...nextEnemies, ...summoned],
-    rolls,
+    rolls: nextRolls,
     selectedDiceIndices: [],
-    rerollsLeft,
-    nextTurnRerollModifier: 0,
+    lastPlayedIndices: [],
     playerWeakTurns: Math.max(0, combat.playerWeakTurns - 1),
     activeTurnInfusedElements: [],
     nextHandDamageMult: 1,
     nextElementalDamageMult: 1,
     preferredHandOverride: null,
+    lastEnemyDamageToPlayer: enemyDmgToPlayer,
   };
 
   return {
     ...nextRun,
     combat,
   };
+}
+
+export function playSelectedHand(
+  run: RunState,
+  selectedEnemyId: string | null,
+  rng: () => number = Math.random,
+): RunState {
+  const afterAttack = resolvePlayerAttackStep(run, selectedEnemyId);
+  if (
+    afterAttack.phase !== 'combat' ||
+    !afterAttack.combat ||
+    afterAttack.combat.enemies.every((e) => e.hp <= 0)
+  ) {
+    return afterAttack;
+  }
+  return resolveEnemyTurnStep(afterAttack, rng);
 }
 
 function finalizeCombatVictory(run: RunState): RunState {
@@ -709,7 +805,6 @@ function finalizeCombatVictory(run: RunState): RunState {
     },
   };
 
-  // On-win healing equipment (chalice_of_renewal)
   for (const eq of nextRun.equipment) {
     if (eq.effects.winHeal) {
       nextRun = applyHeal(nextRun, eq.effects.winHeal).run;

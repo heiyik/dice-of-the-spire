@@ -57,11 +57,12 @@ export function canAssignRanks(faces: DieFace[], targets: RankValue[]): boolean 
 }
 
 function canAchieveHand(faces: DieFace[], handType: PokerHandType): { possible: boolean; commonSuits: SuitColor[] } {
-  const commonSuits = ALL_SUITS.filter((suit) => faces.every((f) => f.suits.includes(suit)));
-  const canFlush = commonSuits.length > 0;
+  const commonSuits =
+    faces.length >= 1 ? ALL_SUITS.filter((suit) => faces.every((f) => f.suits.includes(suit))) : [];
+  const canFlush = faces.length === 5 && commonSuits.length > 0;
 
-  if (faces.length !== 5) {
-    return { possible: handType === 'high_card', commonSuits };
+  if (faces.length < 1 || faces.length > 5) {
+    return { possible: false, commonSuits: [] };
   }
 
   switch (handType) {
@@ -69,6 +70,7 @@ function canAchieveHand(faces: DieFace[], handType: PokerHandType): { possible: 
       return { possible: true, commonSuits };
 
     case 'one_pair': {
+      if (faces.length < 2) return { possible: false, commonSuits };
       for (let r = 1 as RankValue; r <= 6; r = (r + 1) as RankValue) {
         if (canAssignRanks(faces, [r, r])) return { possible: true, commonSuits };
       }
@@ -76,6 +78,7 @@ function canAchieveHand(faces: DieFace[], handType: PokerHandType): { possible: 
     }
 
     case 'two_pair': {
+      if (faces.length < 4) return { possible: false, commonSuits };
       for (let r1 = 1 as RankValue; r1 <= 5; r1 = (r1 + 1) as RankValue) {
         for (let r2 = (r1 + 1) as RankValue; r2 <= 6; r2 = (r2 + 1) as RankValue) {
           if (canAssignRanks(faces, [r1, r1, r2, r2])) return { possible: true, commonSuits };
@@ -85,6 +88,7 @@ function canAchieveHand(faces: DieFace[], handType: PokerHandType): { possible: 
     }
 
     case 'three_of_a_kind': {
+      if (faces.length < 3) return { possible: false, commonSuits };
       for (let r = 1 as RankValue; r <= 6; r = (r + 1) as RankValue) {
         if (canAssignRanks(faces, [r, r, r])) return { possible: true, commonSuits };
       }
@@ -95,12 +99,14 @@ function canAchieveHand(faces: DieFace[], handType: PokerHandType): { possible: 
       return { possible: canFlush, commonSuits };
 
     case 'straight': {
+      if (faces.length !== 5) return { possible: false, commonSuits };
       const ok =
         canAssignRanks(faces, [1, 2, 3, 4, 5]) || canAssignRanks(faces, [2, 3, 4, 5, 6]);
       return { possible: ok, commonSuits };
     }
 
     case 'full_house': {
+      if (faces.length !== 5) return { possible: false, commonSuits };
       for (let r1 = 1 as RankValue; r1 <= 6; r1 = (r1 + 1) as RankValue) {
         for (let r2 = 1 as RankValue; r2 <= 6; r2 = (r2 + 1) as RankValue) {
           if (r1 === r2) continue;
@@ -111,6 +117,7 @@ function canAchieveHand(faces: DieFace[], handType: PokerHandType): { possible: 
     }
 
     case 'four_of_a_kind': {
+      if (faces.length < 4) return { possible: false, commonSuits };
       for (let r = 1 as RankValue; r <= 6; r = (r + 1) as RankValue) {
         if (canAssignRanks(faces, [r, r, r, r])) return { possible: true, commonSuits };
       }
@@ -125,6 +132,7 @@ function canAchieveHand(faces: DieFace[], handType: PokerHandType): { possible: 
     }
 
     case 'five_of_a_kind': {
+      if (faces.length !== 5) return { possible: false, commonSuits };
       for (let r = 1 as RankValue; r <= 6; r = (r + 1) as RankValue) {
         if (canAssignRanks(faces, [r, r, r, r, r])) return { possible: true, commonSuits };
       }
