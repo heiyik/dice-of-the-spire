@@ -1,0 +1,898 @@
+import {
+  ALL_ELEMENTS,
+  ALL_RANKS,
+  ALL_SUITS,
+  MAX_EQUIPMENT_SLOTS,
+} from '../engine/constants.js';
+import {
+  computeHealMultiplier,
+  getAllCombatDice,
+  previewSelectedHand,
+  resolveEffectiveFace,
+} from '../engine/combat.js';
+import { canSellEquipment, getMaxConsumableSlots,                   } from '../engine/runState.js';
+             
+                 
+                 
+      
+          
+              
+               
+              
+                
+             
+                
+              
+           
+                         
+import { renderFaceToDataUrl } from '../webgl/faceTexture.js';
+import { renderEnemySvg } from './enemySvg.js';
+import { escapeHtml, getLocale, t } from './i18n.js';
+
+const ELEM_ICON                                             = {
+  fire: '🔥',
+  water: '💧',
+  wood: '🌿',
+  light: '✨',
+  undead: '💀',
+};
+
+const ROUTE_ICON                                = {
+  combat: '⚔',
+  elite: '👹',
+  shop: '⛺',
+  rest: '🔥',
+  event: '❔',
+  boss: '👑',
+};
+
+export function renderRotateOverlayHtml(dismissed         )         {
+  if (dismissed) return '';
+  return `
+    <div class="rotate-overlay active" role="dialog" aria-modal="true">
+      <div class="rotate-card">
+        <div class="rotate-icon">📱</div>
+        <h2>${escapeHtml(t('common.rotate_title'))}</h2>
+        <p style="font-size:0.9em;line-height:1.5">${escapeHtml(t('common.rotate_desc'))}</p>
+        <button class="brass-btn" data-action="dismiss-rotate">${escapeHtml(t('common.rotate_bypass'))}</button>
+      </div>
+    </div>
+  `;
+}
+
+export function renderTitleBodyHtml(savedStage               , muted         )         {
+  const langLabel = getLocale() === 'zh-TW' ? 'EN' : '繁中';
+  return `
+    <div style="flex:1;display:flex;flex-direction:column;min-height:0;position:relative">
+      <div style="display:flex;justify-content:flex-end;gap:0.45em;padding:0.5em 0.8em 0">
+        <button class="ghost-btn" data-action="lang">${langLabel}</button>
+        <button class="ghost-btn" data-action="mute">${muted ? '🔇' : '🔊'}</button>
+      </div>
+      <div class="title-screen">
+        <div class="title-left">
+          <span class="title-crest">${escapeHtml(t('game.subtitle'))}</span>
+          <h1 class="title-h1">${escapeHtml(t('game.title'))}</h1>
+          <p class="title-tagline">${escapeHtml(t('game.tagline'))}</p>
+          <div class="title-bullets">
+            <div>🎲 ${escapeHtml(t('title.feature_dice'))}</div>
+            <div>🃏 ${escapeHtml(t('title.feature_poker'))}</div>
+            <div>🔥 ${escapeHtml(t('title.feature_elements'))}</div>
+          </div>
+          <div class="title-actions">
+            <button class="crimson-btn" style="font-size:1.06em;padding:0.6em 1.45em" data-action="new-run">
+              ⚔ ${escapeHtml(t('title.new_run'))}
+            </button>
+            ${
+              savedStage !== null
+                ? `<button class="brass-btn" data-action="continue-run">📜 ${escapeHtml(t('title.continue', { stage: savedStage }))}</button>`
+                : ''
+            }
+            <button class="ghost-btn" data-action="help">📖 ${escapeHtml(t('title.how_to_play'))}</button>
+          </div>
+        </div>
+        <div class="title-right wood-panel" style="padding:0.8em">
+          <div id="showcase-3d-host" class="showcase-die-canvas"></div>
+          <div style="font-size:0.78em;color:var(--brass-bright);margin-top:0.35em;font-weight:700">
+            ${escapeHtml(t('elem.legend'))}
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+export function renderTopHudHtml(run          , muted         )         {
+  const maxCons = getMaxConsumableSlots(run.equipment);
+  const isCombat = run.phase === 'combat';
+  const actTitle = t(`common.act${run.act}`);
+  const stageLabel =
+    run.stage > 15
+      ? t('common.stage_endless', { stage: run.stage })
+      : t('common.stage', { stage: run.stage });
+  const langLabel = getLocale() === 'zh-TW' ? 'EN' : '繁中';
+
+  const equipHtml = Array.from({ length: MAX_EQUIPMENT_SLOTS })
+    .map((_, i) => {
+      const eq = run.equipment[i];
+      if (!eq) return `<div class="hud-slot-chip empty"><span>⚔</span></div>`;
+      return `
+        <button class="hud-slot-chip clickable" data-equip-id="${escapeHtml(eq.id)}" title="${escapeHtml(t(eq.nameKey))}">
+          <span class="tier-badge tier-${eq.tier}">T${eq.tier}</span>
+          <span class="hud-slot-name">${escapeHtml(t(eq.nameKey))}</span>
+        </button>
+      `;
+    })
+    .join('');
+
+  const consHtml = Array.from({ length: maxCons })
+    .map((_, i) => {
+      const cons = run.consumables[i];
+      if (!cons) return `<div class="hud-slot-chip empty"><span>🧪</span></div>`;
+      return `
+        <button class="hud-slot-chip clickable" style="${isCombat ? 'border-color:var(--brass-bright)' : ''}" data-cons-id="${escapeHtml(cons.instanceId)}" title="${escapeHtml(t(cons.nameKey))}">
+          <span class="tier-badge tier-${cons.tier}">T${cons.tier}</span>
+          <span class="hud-slot-name">${escapeHtml(t(cons.nameKey))}</span>
+        </button>
+      `;
+    })
+    .join('');
+
+  return `
+    <div class="hud-group">
+      <div class="hud-stat" title="${escapeHtml(actTitle)}"><span>🏰</span><span>${escapeHtml(stageLabel)}</span></div>
+      <div class="hud-stat" style="color:#fca5a5"><span>♥</span><span>${run.hp}/${run.maxHp}</span></div>
+      ${run.shield > 0 ? `<div class="hud-stat" style="color:#93c5fd"><span>🛡</span><span>${run.shield}</span></div>` : ''}
+      <div class="hud-stat" style="color:#fde047"><span>🪙</span><span>${run.gold}g</span></div>
+    </div>
+    <div class="hud-group">
+      <div class="hud-slots" title="${escapeHtml(t('common.equip_slots', { count: run.equipment.length }))}">${equipHtml}</div>
+      <div class="hud-slots" title="${escapeHtml(t('common.cons_slots', { count: run.consumables.length, max: maxCons }))}">${consHtml}</div>
+    </div>
+    <div class="hud-group">
+      <div class="hud-legend" title="${escapeHtml(t('elem.legend'))}">🔥&gt;🌿&gt;💧&gt;🔥 · ✨&gt;💀</div>
+      <button class="ghost-btn" data-action="open-deck">🎲 ${escapeHtml(t('common.deck_view'))}</button>
+      <button class="ghost-btn" data-action="lang" aria-label="Switch Language">${langLabel}</button>
+      <button class="ghost-btn" data-action="mute" aria-label="Toggle Sound">${muted ? '🔇' : '🔊'}</button>
+      <button class="ghost-btn" data-action="fullscreen" aria-label="Fullscreen">⛶</button>
+    </div>
+  `;
+}
+
+function formatIntent(intent             , attackBonus        , weakTurns        )         {
+  const weakFactor = weakTurns > 0 ? 0.75 : 1;
+  const atkVal = Math.max(1, Math.round((intent.value + attackBonus) * weakFactor));
+  if (intent.type === 'attack') return `⚔ ${t('combat.intent.attack', { val: atkVal })}`;
+  if (intent.type === 'multi_attack') {
+    return `⚔ ${t('combat.intent.multi_attack', { val: atkVal, hits: intent.hits ?? 2 })}`;
+  }
+  if (intent.type === 'shield') {
+    return `🛡 ${t('combat.intent.shield', { shield: intent.shieldValue ?? 10, val: atkVal })}`;
+  }
+  if (intent.type === 'buff_attack') return `💪 ${t('combat.intent.buff_attack', { val: intent.value })}`;
+  if (intent.type === 'debuff_weak') return `🕸 ${t('combat.intent.debuff_weak', { val: atkVal })}`;
+  return `🕯 ${t('combat.intent.summon_totem', { val: atkVal })}`;
+}
+
+export function renderCombatShellHtml()         {
+  return `
+    <div class="combat-screen">
+      <div id="combat-arena" class="combat-arena"></div>
+      <div class="dice-tray-wrapper">
+        <div id="combat-turn-badges" style="position:absolute;top:0.35em;left:0.6em;z-index:5;display:flex;gap:0.4em;align-items:center;pointer-events:none"></div>
+        <div id="combat-3d-host" class="dice-scene-canvas"></div>
+        <div id="combat-dice-strip" class="dice-strip-bar"></div>
+      </div>
+      <div id="combat-bottom" class="combat-bottom-bar"></div>
+    </div>
+  `;
+}
+
+export function updateCombatPanelsHtml(run          , selectedEnemyId               ) {
+  const combat = run.combat ;
+  const allDice = getAllCombatDice(run);
+  const livingEnemies = combat.enemies.filter((e) => e.hp > 0);
+  const effectiveTargetId =
+    livingEnemies.find((e) => e.id === selectedEnemyId)?.id ?? livingEnemies[0]?.id ?? null;
+
+  const handPreview = previewSelectedHand(run, effectiveTargetId);
+  const targetPreviewMap = new Map(handPreview?.best.targetPreviews.map((p) => [p.enemyId, p]) ?? []);
+
+  const arenaHtml = combat.enemies
+    .map((enemy) => {
+      const isDead = enemy.hp <= 0;
+      const isTargeted = !isDead && (handPreview?.best.isAoe || enemy.id === effectiveTargetId);
+      const dmgPreview = targetPreviewMap.get(enemy.id);
+      const hpPct = Math.max(0, Math.min(100, (enemy.hp / enemy.maxHp) * 100));
+
+      return `
+        <div class="enemy-card ${isTargeted ? 'targeted' : ''} ${isDead ? 'dead' : ''}" data-enemy-id="${escapeHtml(enemy.id)}">
+          <div class="enemy-header">
+            <span class="enemy-name">${escapeHtml(t(enemy.nameKey))}</span>
+            <span class="elem-pill elem-${enemy.element}">${ELEM_ICON[enemy.element]} ${escapeHtml(t(`elem.${enemy.element}`))}</span>
+          </div>
+          <div class="enemy-art-wrap">
+            ${renderEnemySvg(enemy.artworkId, enemy.element)}
+            ${
+              dmgPreview && !isDead
+                ? `<div style="position:absolute;top:0;right:0;padding:0.12em 0.38em;border-radius:4px;background:${dmgPreview.isCountered ? '#d97706' : '#991b1b'};color:#fff;font-size:0.72em;font-weight:800;border:1px solid #fde68a">-${dmgPreview.effectiveDamage}${dmgPreview.isCountered ? ` ×${dmgPreview.counterMult}` : ''}</div>`
+                : ''
+            }
+          </div>
+          <div class="enemy-hp-track">
+            <div class="enemy-hp-fill" style="width:${hpPct}%"></div>
+            <div class="enemy-hp-text">${enemy.hp} / ${enemy.maxHp} ${enemy.shield > 0 ? `(🛡${enemy.shield})` : ''}</div>
+          </div>
+          <div class="enemy-footer">
+            <span class="intent-badge">${enemy.stunned ? `💫 ${escapeHtml(t('combat.stun_badge'))}` : escapeHtml(formatIntent(enemy.intent, enemy.attackBonus, enemy.weakTurns))}</span>
+            <div style="display:flex;gap:0.2em">
+              ${enemy.vulnerableTurns > 0 ? `<span class="tier-badge tier-3">${escapeHtml(t('combat.vuln_badge', { turns: enemy.vulnerableTurns }))}</span>` : ''}
+              ${enemy.weakTurns > 0 ? `<span class="tier-badge tier-2">${escapeHtml(t('combat.weak_badge', { turns: enemy.weakTurns }))}</span>` : ''}
+            </div>
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+
+  const badgesHtml = `
+    <span class="hud-stat" style="font-size:0.76em">${escapeHtml(t('combat.turn', { turn: combat.turn }))}</span>
+    ${combat.playerWeakTurns > 0 ? `<span class="tier-badge tier-4">${escapeHtml(t('combat.weak_badge', { turns: combat.playerWeakTurns }))}</span>` : ''}
+    ${combat.activeTurnInfusedElements.map((el) => `<span class="elem-pill elem-${el}">${ELEM_ICON[el]} ${escapeHtml(t(`elem.${el}`))}</span>`).join('')}
+  `;
+
+  const stripHtml = allDice
+    .map((die, idx) => {
+      const roll = combat.rolls.find((r) => r.dieIndex === idx) ?? { dieIndex: idx, rolledFaceIndex: 0 };
+      const face = resolveEffectiveFace(roll, die);
+      const isSel = combat.selectedDiceIndices.includes(idx);
+      const suitIcons =
+        face.suits.length === 4
+          ? '🌈'
+          : face.suits
+              .map((s) => (s === 'ruby' ? '🔥' : s === 'sapphire' ? '💧' : s === 'emerald' ? '🌿' : '✨'))
+              .join('');
+      const rankTxt =
+        face.rankKind === 'wild'
+          ? '★'
+          : face.rankKind === 'odd'
+            ? '奇'
+            : face.rankKind === 'even'
+              ? '偶'
+              : face.ranks.join('/');
+
+      return `
+        <div class="die-chip-btn ${isSel ? 'selected' : ''}" style="cursor:pointer" data-die-idx="${idx}">
+          <span>${die.isVirtual ? '👻' : `#${idx + 1}`}: ${rankTxt}${suitIcons}</span>
+          ${face.badgeText ? `<span style="color:#fde68a;font-size:0.9em">${escapeHtml(face.badgeText)}</span>` : ''}
+          <button class="die-chip-inspect" data-inspect-die="${idx}" title="${escapeHtml(t('combat.inspect_die'))}">🔍</button>
+        </div>
+      `;
+    })
+    .join('');
+
+  const selectedCount = combat.selectedDiceIndices.length;
+  const canRerollSelected = combat.rerollsLeft > 0 && selectedCount > 0;
+  const canRerollUnselected = combat.rerollsLeft > 0 && selectedCount > 0 && selectedCount < allDice.length;
+
+  let previewInner = `<div style="font-size:0.88em;font-weight:700;color:var(--ink-mid)">${escapeHtml(t('combat.select_5_hint'))}</div>`;
+  if (handPreview) {
+    const b = handPreview.best;
+    const countered = b.targetPreviews.find((p) => p.isCountered);
+    const altsHtml =
+      handPreview.alternatives.length > 1
+        ? `<div class="alt-hand-row">
+             <span style="font-weight:700;color:var(--ink-mid)">${escapeHtml(t('combat.alternatives'))}</span>
+             ${handPreview.alternatives
+               .slice(0, 4)
+               .map(
+                 (alt) => `<button class="alt-chip ${b.handType === alt.handType ? 'active' : ''}" data-alt-hand="${alt.handType}">${escapeHtml(t(`hand.${alt.handType}`))} (${alt.totalEffectiveDamage})</button>`,
+               )
+               .join('')}
+           </div>`
+        : '';
+
+    previewInner = `
+      <div class="hand-preview-main">
+        <span class="hand-title">${escapeHtml(t(`hand.${b.handType}`))}</span>
+        <span class="preview-stat dmg">⚔ ${escapeHtml(t('combat.preview_damage', { dmg: b.totalEffectiveDamage }))}</span>
+        <span class="preview-stat">${escapeHtml(b.isAoe ? t('combat.preview_aoe') : t('combat.preview_single'))}</span>
+        ${b.isPiercing ? `<span class="preview-stat">${escapeHtml(t('combat.preview_pierce'))}</span>` : ''}
+        ${b.attackElements.map((el) => `<span class="elem-pill elem-${el}">${ELEM_ICON[el]} ${escapeHtml(t(`elem.${el}`))}</span>`).join('')}
+        ${countered ? `<span class="preview-stat crit">⚡ ${escapeHtml(t('elem.counter_hit', { mult: countered.counterMult }))}</span>` : ''}
+        ${b.shieldGain > 0 ? `<span class="preview-stat shield">🛡 ${escapeHtml(t('combat.preview_shield', { val: b.shieldGain }))}</span>` : ''}
+        ${b.healGain > 0 ? `<span class="preview-stat heal">♥ ${escapeHtml(t('combat.preview_heal', { val: b.healGain }))}</span>` : ''}
+        ${b.selfDamage > 0 ? `<span class="preview-stat" style="background:#fee2e2;color:#991b1b">⚠ ${escapeHtml(t('combat.preview_self_dmg', { val: b.selfDamage }))}</span>` : ''}
+      </div>
+      ${altsHtml}
+    `;
+  }
+
+  const bottomHtml = `
+    <div class="parchment-panel hand-preview-box">${previewInner}</div>
+    <div class="wood-panel combat-actions-box">
+      <button class="ghost-btn" data-action="reroll-selected" ${!canRerollSelected ? 'disabled' : ''}>
+        🎲 ${escapeHtml(t('combat.reroll_selected', { left: combat.rerollsLeft }))}
+      </button>
+      <button class="ghost-btn" data-action="reroll-unselected" ${!canRerollUnselected ? 'disabled' : ''}>
+        ✋ ${escapeHtml(t('combat.reroll_unselected', { left: combat.rerollsLeft }))}
+      </button>
+      <button class="crimson-btn" data-action="play-hand" ${selectedCount !== 5 ? 'disabled' : ''}>
+        ⚔ ${escapeHtml(t('combat.play_hand', { count: selectedCount }))}
+      </button>
+    </div>
+  `;
+
+  return { arenaHtml, badgesHtml, stripHtml, bottomHtml };
+}
+
+export function renderFaceRewardHtml(choices           )         {
+  return `
+    <div class="choice-screen">
+      <div style="text-align:center">
+        <h2 style="font-family:var(--font-serif);font-size:1.55em;color:var(--brass-bright)">${escapeHtml(t('reward.title'))}</h2>
+        <p style="font-size:0.88em;color:#e6d3b1;margin-top:0.25em">${escapeHtml(t('reward.subtitle'))}</p>
+      </div>
+      <div class="choice-cards-row">
+        ${choices
+          .map(
+            (face) => `
+          <div class="parchment-panel choice-card">
+            <div style="display:flex;flex-direction:column;gap:0.45em">
+              <div style="display:flex;justify-content:space-between;align-items:center">
+                <span class="tier-badge tier-${face.tier}">${escapeHtml(t(`common.tier_name_${face.tier}`))}</span>
+                <span style="font-size:0.78em;font-weight:700;color:var(--ink-mid)">
+                  ${face.suits.length === 4 ? '🌈' : face.suits.map((s) => escapeHtml(t(`suit.${s}`).slice(0, 2))).join('/')}
+                </span>
+              </div>
+              <div style="display:flex;align-items:center;gap:0.65em">
+                <img src="${renderFaceToDataUrl(face)}" alt="${escapeHtml(t(face.nameKey))}" class="face-thumb" style="width:4.2em;height:4.2em" />
+                <div>
+                  <h3 style="font-family:var(--font-serif);font-size:1.08em">${escapeHtml(t(face.nameKey))}</h3>
+                  <div style="font-size:0.78em;color:var(--ink-mid);font-weight:700">${face.ranks.join('/')}</div>
+                </div>
+              </div>
+              <p style="font-size:0.86em;line-height:1.4">${escapeHtml(t(face.descKey))}</p>
+              ${face.drawbackKey ? `<div class="drawback-box">${escapeHtml(t('common.drawback_prefix'))}${escapeHtml(t(face.drawbackKey))}</div>` : ''}
+            </div>
+            <button class="brass-btn" data-reward-face-id="${escapeHtml(face.id)}">✨ ${escapeHtml(t('common.confirm'))}</button>
+          </div>
+        `,
+          )
+          .join('')}
+      </div>
+    </div>
+  `;
+}
+
+export function renderCustomizeShellHtml()         {
+  return `
+    <div class="customize-screen">
+      <div class="custom-left">
+        <div id="custom-dice-tabs" class="dice-tabs"></div>
+        <div class="customizer-3d-stage">
+          <div id="customizer-3d-host" class="customizer-3d-canvas"></div>
+          <div id="custom-3d-hint" style="position:absolute;bottom:0.45em;left:0.65em;right:0.65em;text-align:center;font-size:0.75em;color:#f2dec0;background:rgba(15,9,6,0.72);padding:0.28em 0.55em;border-radius:6px;pointer-events:none"></div>
+        </div>
+      </div>
+      <div id="custom-right" class="parchment-panel custom-right"></div>
+    </div>
+  `;
+}
+
+export function updateCustomizePanelsHtml(draft                ) {
+  const tabsHtml = draft.dice
+    .map(
+      (d, idx) =>
+        `<button class="die-tab-btn ${draft.selectedDieIndex === idx ? 'active' : ''}" data-custom-die="${idx}">🎲 #${idx + 1}</button>`,
+    )
+    .join('');
+
+  const currentDie = draft.dice[draft.selectedDieIndex] ?? draft.dice[0];
+  const activeSlot = currentDie.faces[draft.selectedFaceIndex];
+  const selectedTrayFace = draft.tray.find((f) => f.id === draft.selectedTrayFaceId) ?? null;
+
+  const trayHtml =
+    draft.tray.length === 0
+      ? `<div style="font-size:0.78em;color:var(--ink-mid)">${escapeHtml(t('custom.tray_empty'))}</div>`
+      : `<div class="tray-list">
+          ${draft.tray
+            .map(
+              (face) => `
+            <button class="tray-face-card ${draft.selectedTrayFaceId === face.id ? 'selected' : ''}" data-tray-face="${escapeHtml(face.id)}">
+              <img src="${renderFaceToDataUrl(face)}" alt="${escapeHtml(t(face.nameKey))}" class="face-thumb" />
+              <div style="text-align:left;font-size:0.78em">
+                <div style="font-weight:800"><span class="tier-badge tier-${face.tier}" style="margin-right:0.3em">T${face.tier}</span>${escapeHtml(t(face.nameKey))}</div>
+                <div style="opacity:0.8">${face.ranks.join('/')}</div>
+              </div>
+            </button>
+          `,
+            )
+            .join('')}
+         </div>`;
+
+  const netHtml = currentDie.faces
+    .map((face, fIdx) => {
+      const isSelected = draft.selectedFaceIndex === fIdx;
+      const isSwapSrc =
+        draft.swapSource?.dieIndex === draft.selectedDieIndex && draft.swapSource?.faceIndex === fIdx;
+      const suitTxt =
+        face.suits.length === 4 ? '🌈' : face.suits.map((s) => t(`suit.${s}`).slice(0, 1)).join('/');
+      return `
+        <button class="net-slot-card ${isSelected ? 'active' : ''} ${isSwapSrc ? 'swap-source' : ''}" data-net-face="${fIdx}">
+          <img src="${renderFaceToDataUrl(face)}" alt="${escapeHtml(t(face.nameKey))}" class="face-thumb" />
+          <div style="min-width:0;font-size:0.74em">
+            <div style="font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
+              ${face.isStarter ? `🔒 #${fIdx + 1}` : `✨ ${escapeHtml(t(face.nameKey))}`}
+            </div>
+            <div style="color:var(--ink-mid)">${face.ranks.join('/')} · ${escapeHtml(suitTxt)}</div>
+          </div>
+        </button>
+      `;
+    })
+    .join('');
+
+  const swapBtnLabel = draft.swapSource
+    ? draft.swapSource.dieIndex === draft.selectedDieIndex &&
+      draft.swapSource.faceIndex === draft.selectedFaceIndex
+      ? t('custom.swap_cancel')
+      : `⇄ ${t('custom.swap_here')}`
+    : `⇄ ${t('custom.swap_btn')}`;
+
+  const rightHtml = `
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <h2 style="font-family:var(--font-serif);font-size:1.18em">${escapeHtml(t('custom.title'))}</h2>
+      <div style="display:flex;gap:0.4em">
+        <button class="ghost-btn" style="color:var(--ink-dark);background:rgba(38,24,15,0.1)" data-action="reset-draft">↺ ${escapeHtml(t('custom.reset_btn'))}</button>
+        <button class="crimson-btn" data-action="finish-customize">✓ ${escapeHtml(t('custom.finish_btn'))}</button>
+      </div>
+    </div>
+    ${draft.lastErrorKey ? `<div class="drawback-box">${escapeHtml(t(draft.lastErrorKey))}</div>` : ''}
+    <div style="padding:0.45em 0.6em;border-radius:6px;background:rgba(38,24,15,0.1);border:1px solid rgba(125,83,24,0.35)">
+      <div style="font-size:0.8em;font-weight:800;margin-bottom:0.35em;color:#7b1d14">${escapeHtml(t('custom.tray_title'))}</div>
+      ${trayHtml}
+    </div>
+    <div>
+      <div style="font-size:0.82em;font-weight:800;margin-bottom:0.32em">${escapeHtml(t('custom.net_title', { idx: draft.selectedDieIndex + 1 }))}</div>
+      <div class="net-grid">${netHtml}</div>
+    </div>
+    <div style="padding:0.5em 0.65em;border-radius:6px;background:rgba(255,252,242,0.7);border:1px solid var(--brass-dark);display:flex;justify-content:space-between;align-items:center;gap:0.6em">
+      <div style="font-size:0.82em;flex:1">
+        <div style="font-weight:800">${activeSlot.isStarter ? `🔒 ${escapeHtml(t('custom.starter_locked'))}` : `✨ ${escapeHtml(t(activeSlot.nameKey))}`}</div>
+        <div style="color:var(--ink-mid);margin-top:0.15em">${escapeHtml(t(activeSlot.descKey))}</div>
+        ${activeSlot.drawbackKey ? `<div class="drawback-box">${escapeHtml(t('common.drawback_prefix'))}${escapeHtml(t(activeSlot.drawbackKey))}</div>` : ''}
+      </div>
+      <div style="display:flex;flex-direction:column;gap:0.35em;flex-shrink:0">
+        ${selectedTrayFace ? `<button class="brass-btn" data-action="install-tray">⬇ ${escapeHtml(t('custom.install_here'))}</button>` : ''}
+        <button class="ghost-btn" style="color:var(--ink-dark);background:rgba(38,24,15,0.12)" data-action="swap-face">${escapeHtml(swapBtnLabel)}</button>
+      </div>
+    </div>
+  `;
+
+  return { tabsHtml, rightHtml, hintText: t('custom.hint') };
+}
+
+export function renderRouteSelectHtml(stage        , options               )         {
+  return `
+    <div class="choice-screen">
+      <div style="text-align:center">
+        <div style="font-size:0.82em;color:var(--brass-mid);font-weight:700">Stage ${stage} → ${stage + 1}</div>
+        <h2 style="font-family:var(--font-serif);font-size:1.55em;color:var(--brass-bright)">${escapeHtml(t('route.title'))}</h2>
+      </div>
+      <div class="choice-cards-row ${options.length === 1 ? 'single-card' : ''}">
+        ${options
+          .map(
+            (opt) => `
+          <div class="parchment-panel choice-card">
+            <div style="display:flex;flex-direction:column;gap:0.5em">
+              <div style="font-size:2.2em;text-align:center">${ROUTE_ICON[opt.type]}</div>
+              <h3 style="font-family:var(--font-serif);font-size:1.15em;text-align:center">${escapeHtml(t(opt.titleKey))}</h3>
+              <p style="font-size:0.88em;line-height:1.45;color:var(--ink-mid);text-align:center">${escapeHtml(t(opt.descKey))}</p>
+            </div>
+            <button class="${opt.type === 'boss' || opt.type === 'elite' ? 'crimson-btn' : 'brass-btn'}" data-route-id="${escapeHtml(opt.id)}">
+              ${escapeHtml(t('common.continue'))} →
+            </button>
+          </div>
+        `,
+          )
+          .join('')}
+      </div>
+    </div>
+  `;
+}
+
+export function renderShopHtml(run          )         {
+  const shop = run.shop ;
+  const maxCons = getMaxConsumableSlots(run.equipment);
+  const equipFull = run.equipment.length >= MAX_EQUIPMENT_SLOTS;
+  const consFull = run.consumables.length >= maxCons;
+  const isFree = shop.freeRerollsRemaining > 0;
+
+  return `
+    <div class="shop-screen">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <div>
+          <h2 style="font-family:var(--font-serif);font-size:1.35em;color:var(--brass-bright)">⛺ ${escapeHtml(t('shop.title'))}</h2>
+          <p style="font-size:0.78em;color:#dfd0b4">${escapeHtml(t('shop.sell_hint'))}</p>
+        </div>
+        <div style="display:flex;gap:0.5em">
+          <button class="brass-btn" data-action="reroll-shop" ${!isFree && run.gold < shop.rerollCost ? 'disabled' : ''}>
+            🎲 ${escapeHtml(isFree ? t('shop.reroll_free') : t('shop.reroll', { cost: shop.rerollCost }))}
+          </button>
+          <button class="crimson-btn" data-action="leave-shop">${escapeHtml(t('shop.leave'))} →</button>
+        </div>
+      </div>
+
+      <div>
+        <div style="font-size:0.84em;font-weight:700;color:var(--brass-bright);margin-bottom:0.28em">${escapeHtml(t('shop.equip_section'))}</div>
+        <div class="shop-grid">
+          ${shop.equipmentOffers
+            .map((item, idx) => {
+              if (!item) {
+                return `<div class="wood-panel shop-item-card" style="opacity:0.45;justify-content:center;align-items:center"><span>${escapeHtml(t('shop.sold_out'))}</span></div>`;
+              }
+              const canBuy = !equipFull && run.gold >= item.price;
+              const btnLabel = equipFull
+                ? t('shop.slot_full')
+                : run.gold < item.price
+                  ? t('shop.no_gold')
+                  : t('shop.buy', { price: item.price });
+              return `
+                <div class="parchment-panel shop-item-card">
+                  <div>
+                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.2em">
+                      <span class="tier-badge tier-${item.tier}">${escapeHtml(t(`common.tier_name_${item.tier}`))}</span>
+                      <strong style="font-size:0.86em;color:#784e11">🪙 ${item.price}g</strong>
+                    </div>
+                    <h4 style="font-family:var(--font-serif);font-size:0.98em">${escapeHtml(t(item.nameKey))}</h4>
+                    <p style="font-size:0.78em;line-height:1.38;margin-top:0.2em">${escapeHtml(t(item.descKey))}</p>
+                    ${item.drawbackKey ? `<div class="drawback-box" style="font-size:0.72em">${escapeHtml(t('common.drawback_prefix'))}${escapeHtml(t(item.drawbackKey))}</div>` : ''}
+                  </div>
+                  <button class="brass-btn" data-buy-equip="${idx}" ${!canBuy ? 'disabled' : ''}>${escapeHtml(btnLabel)}</button>
+                </div>
+              `;
+            })
+            .join('')}
+        </div>
+      </div>
+
+      <div>
+        <div style="font-size:0.84em;font-weight:700;color:var(--brass-bright);margin-bottom:0.28em">${escapeHtml(t('shop.cons_section', { max: maxCons }))}</div>
+        <div class="shop-grid">
+          ${shop.consumableOffers
+            .map((item, idx) => {
+              if (!item) {
+                return `<div class="wood-panel shop-item-card" style="opacity:0.45;justify-content:center;align-items:center"><span>${escapeHtml(t('shop.sold_out'))}</span></div>`;
+              }
+              const canBuy = !consFull && run.gold >= item.price;
+              const btnLabel = consFull
+                ? t('shop.slot_full')
+                : run.gold < item.price
+                  ? t('shop.no_gold')
+                  : t('shop.buy', { price: item.price });
+              return `
+                <div class="parchment-panel shop-item-card">
+                  <div>
+                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.2em">
+                      <span class="tier-badge tier-${item.tier}">${escapeHtml(t(`common.tier_name_${item.tier}`))}</span>
+                      <strong style="font-size:0.86em;color:#784e11">🪙 ${item.price}g</strong>
+                    </div>
+                    <h4 style="font-family:var(--font-serif);font-size:0.98em">${escapeHtml(t(item.nameKey))}</h4>
+                    <p style="font-size:0.78em;line-height:1.38;margin-top:0.2em">${escapeHtml(t(item.descKey))}</p>
+                    ${item.drawbackKey ? `<div class="drawback-box" style="font-size:0.72em">${escapeHtml(t('common.drawback_prefix'))}${escapeHtml(t(item.drawbackKey))}</div>` : ''}
+                  </div>
+                  <button class="brass-btn" data-buy-cons="${idx}" ${!canBuy ? 'disabled' : ''}>${escapeHtml(btnLabel)}</button>
+                </div>
+              `;
+            })
+            .join('')}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+export function renderRestHtml(run          )         {
+  const healMult = computeHealMultiplier(run.equipment);
+  const opts                                                                                                      = [
+    {
+      id: 'light',
+      icon: '🍲',
+      cost: 20,
+      heal: Math.max(1, Math.round(Math.round(run.maxHp * 0.3) * healMult)),
+      titleKey: 'rest.opt1.title',
+      descKey: 'rest.opt1.desc',
+    },
+    {
+      id: 'deep',
+      icon: '🛏',
+      cost: 45,
+      heal: Math.max(1, Math.round(Math.round(run.maxHp * 0.75) * healMult)),
+      titleKey: 'rest.opt2.title',
+      descKey: 'rest.opt2.desc',
+    },
+    {
+      id: 'feast',
+      icon: '🍗',
+      cost: 65,
+      heal: Math.max(1, Math.round(Math.round((run.maxHp + 12) * 0.35) * healMult)),
+      titleKey: 'rest.opt3.title',
+      descKey: 'rest.opt3.desc',
+    },
+  ];
+
+  return `
+    <div class="choice-screen">
+      <div style="text-align:center">
+        <h2 style="font-family:var(--font-serif);font-size:1.55em;color:var(--brass-bright)">🔥 ${escapeHtml(t('rest.title'))}</h2>
+        <p style="font-size:0.88em;color:#e6d3b1;margin-top:0.25em">${escapeHtml(t('rest.subtitle'))}</p>
+      </div>
+      <div class="choice-cards-row">
+        ${opts
+          .map(
+            (o) => `
+          <div class="parchment-panel choice-card">
+            <div style="display:flex;flex-direction:column;gap:0.5em;text-align:center">
+              <div style="font-size:2.2em">${o.icon}</div>
+              <h3 style="font-family:var(--font-serif);font-size:1.12em">${escapeHtml(t(o.titleKey))}</h3>
+              <p style="font-size:0.86em;line-height:1.45;color:var(--ink-mid)">${escapeHtml(t(o.descKey, { heal: o.heal }))}</p>
+            </div>
+            <button class="brass-btn" data-rest-opt="${o.id}" ${run.gold < o.cost ? 'disabled' : ''}>
+              🪙 ${o.cost}g · ${escapeHtml(t('common.confirm'))}
+            </button>
+          </div>
+        `,
+          )
+          .join('')}
+      </div>
+      <button class="crimson-btn" data-action="leave-rest">${escapeHtml(t('rest.leave'))} →</button>
+    </div>
+  `;
+}
+
+export function renderEventHtml(event            , gold        )         {
+  const bodyHtml = !event.resolvedTextKey
+    ? `<div style="display:flex;flex-direction:column;gap:0.5em">
+         ${event.choices
+           .map((ch) => {
+             const cant = ch.requiresGold !== undefined && gold < ch.requiresGold;
+             return `
+               <button class="brass-btn" data-event-choice="${escapeHtml(ch.id)}" ${cant ? 'disabled' : ''} style="justify-content:space-between;padding:0.65em 1em;text-align:left">
+                 <span>
+                   <strong>${escapeHtml(t(ch.labelKey))}</strong>
+                   <span style="display:block;font-size:0.84em;font-weight:500;opacity:0.85">${escapeHtml(t(ch.descKey))}</span>
+                 </span>
+                 ${ch.requiresGold ? `<span>🪙 ${ch.requiresGold}g</span>` : `<span>→</span>`}
+               </button>
+             `;
+           })
+           .join('')}
+       </div>`
+    : `<div style="display:flex;justify-content:flex-end">
+         <button class="crimson-btn" data-action="leave-event">${escapeHtml(t('common.continue'))} →</button>
+       </div>`;
+
+  return `
+    <div class="choice-screen">
+      <div class="parchment-panel" style="width:min(42em,94%);padding:1.2em 1.5em;display:flex;flex-direction:column;gap:0.85em">
+        <div style="display:flex;align-items:center;gap:0.6em">
+          <span style="font-size:1.8em">📜</span>
+          <h2 style="font-family:var(--font-serif);font-size:1.4em">${escapeHtml(t(event.titleKey))}</h2>
+        </div>
+        <p style="font-size:0.95em;line-height:1.55;color:var(--ink-mid)">
+          ${escapeHtml(event.resolvedTextKey ? t(event.resolvedTextKey) : t(event.descKey))}
+        </p>
+        ${bodyHtml}
+      </div>
+    </div>
+  `;
+}
+
+export function renderRunEndHtml(run          , isVictory         )         {
+  return `
+    <div class="choice-screen">
+      <div class="parchment-panel" style="width:min(40em,94%);padding:1.3em 1.6em;display:flex;flex-direction:column;align-items:center;gap:0.9em;text-align:center">
+        <div style="font-size:2.6em">${isVictory ? '👑' : '💀'}</div>
+        <h2 style="font-family:var(--font-serif);font-size:1.65em">${escapeHtml(isVictory ? t('end.victory_title') : t('end.defeat_title'))}</h2>
+        <p style="font-size:0.94em;line-height:1.5;color:var(--ink-mid)">${escapeHtml(isVictory ? t('end.victory_desc') : t('end.defeat_desc', { stage: run.stage }))}</p>
+        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:0.55em;width:100%;padding:0.7em;border-radius:8px;background:rgba(38,24,15,0.08)">
+          <div><div style="font-size:0.76em;color:var(--ink-mid)">${escapeHtml(t('end.stats.stages'))}</div><strong style="font-size:1.15em">${run.stats.stagesCleared}</strong></div>
+          <div><div style="font-size:0.76em;color:var(--ink-mid)">${escapeHtml(t('end.stats.enemies'))}</div><strong style="font-size:1.15em">${run.stats.enemiesDefeated}</strong></div>
+          <div><div style="font-size:0.76em;color:var(--ink-mid)">${escapeHtml(t('end.stats.hands'))}</div><strong style="font-size:1.15em">${run.stats.handsPlayed}</strong></div>
+          <div><div style="font-size:0.76em;color:var(--ink-mid)">${escapeHtml(t('end.stats.max_dmg'))}</div><strong style="font-size:1.15em">${run.stats.highestSingleHandDamage}</strong></div>
+          <div><div style="font-size:0.76em;color:var(--ink-mid)">${escapeHtml(t('end.stats.faces'))}</div><strong style="font-size:1.15em">${run.stats.facesCustomized}</strong></div>
+          <div><div style="font-size:0.76em;color:var(--ink-mid)">${escapeHtml(t('end.stats.gold'))}</div><strong style="font-size:1.15em">${run.stats.goldSpent}g</strong></div>
+        </div>
+        <div style="display:flex;gap:0.75em;flex-wrap:wrap;justify-content:center">
+          ${isVictory ? `<button class="brass-btn" data-action="enter-endless">♾ ${escapeHtml(t('end.enter_endless'))}</button>` : ''}
+          <button class="crimson-btn" data-action="restart-run">🎲 ${escapeHtml(t('end.restart'))}</button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+// === MODALS ===
+export function renderHelpModalHtml()         {
+  return `
+    <div class="modal-backdrop" data-action="close-modal">
+      <div class="parchment-panel modal-card" data-stop-prop="1">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <h2 style="font-family:var(--font-serif)">${escapeHtml(t('help.title'))}</h2>
+          <button class="brass-btn" data-action="close-modal">${escapeHtml(t('common.close'))}</button>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:0.65em;font-size:0.9em;line-height:1.5">
+          <div><strong>${escapeHtml(t('help.sec1_t'))}</strong><p>${escapeHtml(t('help.sec1_b'))}</p></div>
+          <div><strong>${escapeHtml(t('help.sec2_t'))}</strong><p>${escapeHtml(t('help.sec2_b'))}</p></div>
+          <div><strong>${escapeHtml(t('help.sec3_t'))}</strong><p>${escapeHtml(t('help.sec3_b'))}</p></div>
+          <div><strong>${escapeHtml(t('help.sec4_t'))}</strong><p>${escapeHtml(t('help.sec4_b'))}</p></div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+export function renderDeckInspectorModalHtml(dice       , initialDieIndex               )         {
+  const displayDice = initialDieIndex !== null && dice[initialDieIndex] ? [dice[initialDieIndex]] : dice;
+  return `
+    <div class="modal-backdrop" data-action="close-modal">
+      <div class="parchment-panel modal-card" data-stop-prop="1">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <h2 style="font-family:var(--font-serif)">${escapeHtml(t('common.deck_view'))}</h2>
+          <button class="brass-btn" data-action="close-modal">${escapeHtml(t('common.close'))}</button>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:0.7em">
+          ${displayDice
+            .map(
+              (die) => `
+            <div style="padding:0.5em 0.65em;border-radius:6px;background:rgba(38,24,15,0.08);border:1px solid rgba(125,83,24,0.35)">
+              <div style="font-weight:800;margin-bottom:0.35em;font-size:0.9em">
+                ${die.isVirtual ? escapeHtml(t('combat.virtual_badge')) : `Dice #${die.index + 1}`}
+              </div>
+              <div style="display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:0.35em">
+                ${die.faces
+                  .map(
+                    (face) => `
+                  <div style="display:flex;flex-direction:column;align-items:center;gap:0.18em;padding:0.25em;border-radius:5px;background:rgba(255,255,255,0.65);font-size:0.72em;text-align:center">
+                    <img src="${renderFaceToDataUrl(face, Boolean(die.isVirtual))}" alt="${escapeHtml(t(face.nameKey))}" class="face-thumb" />
+                    <span style="font-weight:700;line-height:1.15">
+                      ${face.isStarter ? `${face.ranks[0]} · ${escapeHtml(t(`suit.${face.suits[0]}`).slice(0, 2))}` : escapeHtml(t(face.nameKey))}
+                    </span>
+                  </div>
+                `,
+                  )
+                  .join('')}
+              </div>
+            </div>
+          `,
+            )
+            .join('')}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+export function renderEquipModalHtml(eq               , run          )         {
+  const isShop = run.phase === 'shop';
+  return `
+    <div class="modal-backdrop" data-action="close-modal">
+      <div class="parchment-panel modal-card" style="width:min(26em,90%)" data-stop-prop="1">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <span class="tier-badge tier-${eq.tier}">${escapeHtml(t(`common.tier_name_${eq.tier}`))}</span>
+          <button class="ghost-btn" style="color:var(--ink-dark)" data-action="close-modal">${escapeHtml(t('common.close'))}</button>
+        </div>
+        <h3 style="font-family:var(--font-serif)">${escapeHtml(t(eq.nameKey))}</h3>
+        <p style="font-size:0.92em;line-height:1.45">${escapeHtml(t(eq.descKey))}</p>
+        ${eq.drawbackKey ? `<div class="drawback-box">${escapeHtml(t('common.drawback_prefix'))}${escapeHtml(t(eq.drawbackKey))}</div>` : ''}
+        ${isShop ? `<button class="crimson-btn" data-sell-equip="${escapeHtml(eq.id)}" ${!canSellEquipment(run, eq.id) ? 'disabled' : ''}>${escapeHtml(t('common.sell_half', { gold: Math.floor(eq.price * 0.5) }))}</button>` : ''}
+      </div>
+    </div>
+  `;
+}
+
+export function renderConsumableDetailModalHtml(cons                , run          )         {
+  const isCombat = run.phase === 'combat';
+  const isShop = run.phase === 'shop';
+  return `
+    <div class="modal-backdrop" data-action="close-modal">
+      <div class="parchment-panel modal-card" style="width:min(26em,90%)" data-stop-prop="1">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <span class="tier-badge tier-${cons.tier}">${escapeHtml(t(`common.tier_name_${cons.tier}`))}</span>
+          <button class="ghost-btn" style="color:var(--ink-dark)" data-action="close-modal">${escapeHtml(t('common.close'))}</button>
+        </div>
+        <h3 style="font-family:var(--font-serif)">${escapeHtml(t(cons.nameKey))}</h3>
+        <p style="font-size:0.92em;line-height:1.45">${escapeHtml(t(cons.descKey))}</p>
+        ${cons.drawbackKey ? `<div class="drawback-box">${escapeHtml(t('common.drawback_prefix'))}${escapeHtml(t(cons.drawbackKey))}</div>` : ''}
+        <div style="display:flex;gap:0.5em;justify-content:flex-end">
+          ${isCombat ? `<button class="brass-btn" data-use-cons="${escapeHtml(cons.instanceId)}">${escapeHtml(t('common.confirm'))}</button>` : ''}
+          ${isShop ? `<button class="crimson-btn" data-sell-cons="${escapeHtml(cons.instanceId)}">${escapeHtml(t('common.sell_half', { gold: Math.floor(cons.price * 0.5) }))}</button>` : ''}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+export function renderTargetedConsumableModalHtml(
+  pending                ,
+  run          ,
+  chiselDieIdx        ,
+)         {
+  const allDice = getAllCombatDice(run);
+  const living = run.combat .enemies.filter((e) => e.hp > 0);
+  let body = '';
+
+  if (pending.targetMode === 'enemy') {
+    body = `
+      <p style="font-size:0.9em">${escapeHtml(t('combat.pick_target_enemy', { item: t(pending.nameKey) }))}</p>
+      <div style="display:flex;flex-wrap:wrap;gap:0.5em">
+        ${living
+          .map(
+            (e) =>
+              `<button class="crimson-btn" data-target-enemy="${escapeHtml(e.id)}">${escapeHtml(t(e.nameKey))} (${e.hp} HP${e.shield > 0 ? ` / 🛡${e.shield}` : ''})</button>`,
+          )
+          .join('')}
+      </div>
+    `;
+  } else if (pending.targetMode === 'die_rank') {
+    body = `
+      <p style="font-size:0.9em">${escapeHtml(t('combat.pick_die_rank'))}</p>
+      <div style="display:flex;flex-wrap:wrap;gap:0.35em">
+        ${allDice.map((_, idx) => `<button class="die-tab-btn ${chiselDieIdx === idx ? 'active' : ''}" style="padding:0.35em 0.65em" data-chisel-die="${idx}">#${idx + 1}</button>`).join('')}
+      </div>
+      <div style="display:flex;gap:0.45em;flex-wrap:wrap">
+        ${ALL_RANKS.map((r) => `<button class="brass-btn" data-chisel-rank="${r}">${r}</button>`).join('')}
+      </div>
+    `;
+  } else if (pending.targetMode === 'die_suit') {
+    body = `
+      <p style="font-size:0.9em">${escapeHtml(t('combat.pick_die_suit'))}</p>
+      <div style="display:flex;flex-wrap:wrap;gap:0.35em">
+        ${allDice.map((_, idx) => `<button class="die-tab-btn ${chiselDieIdx === idx ? 'active' : ''}" style="padding:0.35em 0.65em" data-chisel-die="${idx}">#${idx + 1}</button>`).join('')}
+      </div>
+      <div style="display:flex;gap:0.45em;flex-wrap:wrap">
+        ${ALL_SUITS.map((s) => `<button class="brass-btn" data-chisel-suit="${s}">${escapeHtml(t(`suit.${s}`))}</button>`).join('')}
+      </div>
+    `;
+  } else if (pending.targetMode === 'virtual_die_rank') {
+    body = `
+      <p style="font-size:0.9em">${escapeHtml(t('combat.pick_virtual_rank'))}</p>
+      <div style="display:flex;gap:0.45em;flex-wrap:wrap">
+        ${ALL_RANKS.map((r) => `<button class="brass-btn" data-virtual-rank="${r}">🎲 ${r}</button>`).join('')}
+      </div>
+    `;
+  } else if (pending.targetMode === 'choose_element') {
+    body = `
+      <p style="font-size:0.9em">${escapeHtml(t('combat.pick_element'))}</p>
+      <div style="display:flex;gap:0.5em;flex-wrap:wrap">
+        ${ALL_ELEMENTS.map((el) => `<button class="elem-pill elem-${el}" style="padding:0.55em 1em;font-size:0.95em" data-infuse-elem="${el}">${ELEM_ICON[el]} ${escapeHtml(t(`elem.${el}`))}</button>`).join('')}
+      </div>
+    `;
+  }
+
+  return `
+    <div class="modal-backdrop" data-action="close-modal">
+      <div class="parchment-panel modal-card" style="width:min(32em,92%)" data-stop-prop="1">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <h3 style="font-family:var(--font-serif)">${escapeHtml(t(pending.nameKey))}</h3>
+          <button class="ghost-btn" style="color:var(--ink-dark)" data-action="close-modal">${escapeHtml(t('common.cancel'))}</button>
+        </div>
+        ${body}
+      </div>
+    </div>
+  `;
+}
+
+export function renderDiscardConfirmModalHtml(trayCount        )         {
+  return `
+    <div class="modal-backdrop" data-action="close-modal">
+      <div class="parchment-panel modal-card" style="width:min(28em,92%)" data-stop-prop="1">
+        <h3 style="font-family:var(--font-serif);color:var(--danger)">${escapeHtml(t('custom.finish_btn'))}</h3>
+        <p style="font-size:0.92em;line-height:1.5">${escapeHtml(t('custom.confirm_discard', { count: trayCount }))}</p>
+        <div style="display:flex;justify-content:flex-end;gap:0.5em">
+          <button class="ghost-btn" style="color:var(--ink-dark)" data-action="close-modal">${escapeHtml(t('common.cancel'))}</button>
+          <button class="crimson-btn" data-action="confirm-discard-finish">${escapeHtml(t('common.confirm'))}</button>
+        </div>
+      </div>
+    </div>
+  `;
+}

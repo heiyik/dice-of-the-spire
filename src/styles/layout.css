@@ -1,0 +1,100 @@
+.viewport-shell {
+  width: 100vw;
+  height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background:
+    radial-gradient(circle at center, #29180f 0%, #140c08 78%);
+  overflow: hidden;
+}
+
+.game-stage {
+  --stage-w: min(100vw, calc(100dvh * 16 / 9));
+  --stage-h: min(100dvh, calc(100vw * 9 / 16));
+  width: var(--stage-w);
+  height: var(--stage-h);
+  font-size: clamp(10.5px, calc(var(--stage-w) * 0.0115), 16px);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 2px solid var(--brass-dark);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.85), inset 0 0 80px rgba(0, 0, 0, 0.45);
+  /* Classic Tavern Wood & Felt Tabletop Texture */
+  background:
+    radial-gradient(ellipse at 50% 42%, rgba(88, 56, 33, 0.45) 0%, rgba(28, 17, 11, 0.88) 80%),
+    repeating-linear-gradient(
+      90deg,
+      #341f14 0px,
+      #341f14 38px,
+      #2e1b11 39px,
+      #3a2317 76px
+    );
+}
+
+.stage-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 0.55em 0.9em 0.65em;
+  overflow: hidden;
+  position: relative;
+}
+
+/* Portrait Warning Overlay */
+.rotate-overlay {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: rgba(16, 10, 7, 0.96);
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  text-align: center;
+}
+
+@media (orientation: portrait) and (max-width: 780px) {
+  .rotate-overlay.active {
+    display: flex;
+  }
+}
+
+.rotate-card {
+  max-width: 340px;
+  padding: 24px;
+  border-radius: 12px;
+  background: linear-gradient(160deg, var(--parchment-light), var(--parchment-dark));
+  color: var(--ink-dark);
+  border: 2px solid var(--brass-mid);
+  box-shadow: var(--shadow-card);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  align-items: center;
+}
+
+.rotate-icon {
+  font-size: 42px;
+  animation: tilt-phone 2.2s ease-in-out infinite;
+}
+
+@keyframes tilt-phone {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(90deg); }
+}
+
+/* Scrollbar styling for modals/lists */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: rgba(20, 12, 8, 0.35);
+}
+::-webkit-scrollbar-thumb {
+  background: var(--brass-dark);
+  border-radius: 3px;
+}
