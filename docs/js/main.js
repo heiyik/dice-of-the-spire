@@ -119,7 +119,49 @@ class GameApp {
     this.modalRoot = document.getElementById('modal-root') ;
 
     this.root.addEventListener('click', this.handleClick);
+    document.addEventListener('fullscreenchange', () => this.render(this.run === null));
     this.render(true);
+  }
+
+          isTouchMobile()          {
+    if (typeof window === 'undefined') return false;
+    return (
+      window.matchMedia?.('(pointer: coarse)').matches ||
+      navigator.maxTouchPoints > 0 ||
+      Math.min(window.innerWidth, window.innerHeight) < 600
+    );
+  }
+
+          isFullscreen()          {
+    const doc = document                                                           ;
+    return Boolean(document.fullscreenElement || doc.webkitFullscreenElement);
+  }
+
+          async enterMobileLandscapeFullscreen() {
+    try {
+      const el = document.documentElement                   
+                                                      
+       ;
+      if (!this.isFullscreen()) {
+        if (el.requestFullscreen) {
+          await el.requestFullscreen();
+        } else if (el.webkitRequestFullscreen) {
+          await el.webkitRequestFullscreen();
+        }
+      }
+    } catch {
+      // Fullscreen may be blocked on iOS Safari or embedded iframes; continue gracefully
+    }
+    try {
+      const orient = screen.orientation                         
+                                            
+       ;
+      if (orient && typeof orient.lock === 'function') {
+        await orient.lock('landscape');
+      }
+    } catch {
+      // Orientation lock only works on supported browsers (e.g., Android Chrome fullscreen)
+    }
   }
 
           destroy3DControllers() {
@@ -176,6 +218,7 @@ class GameApp {
           render(forceShellRebuild = false) {
     this.rotateRoot.innerHTML = renderRotateOverlayHtml(this.rotateDismissed);
     const muted = soundEngine.isMuted();
+    const showFsHighlight = this.isTouchMobile() && !this.isFullscreen();
 
     if (!this.run) {
       this.hudRoot.className = '';
@@ -185,7 +228,7 @@ class GameApp {
 
       if (this.mountedPhase !== 'title' || forceShellRebuild) {
         this.destroy3DControllers();
-        this.stageBody.innerHTML = renderTitleBodyHtml(this.savedRun?.stage ?? null, muted);
+        this.stageBody.innerHTML = renderTitleBodyHtml(this.savedRun?.stage ?? null, muted, showFsHighlight);
         const host = document.getElementById('showcase-3d-host');
         if (host) {
           this.showcaseCtrl = new ShowcaseDie3DController(host);
@@ -198,7 +241,7 @@ class GameApp {
 
     const run = this.run;
     this.hudRoot.className = 'top-hud';
-    this.hudRoot.innerHTML = renderTopHudHtml(run, muted);
+    this.hudRoot.innerHTML = renderTopHudHtml(run, muted, showFsHighlight);
     this.stageBody.className = 'stage-body';
     this.stageBody.style.cssText = '';
 
@@ -367,6 +410,13 @@ class GameApp {
         return;
       }
 
+      if (action === 'enter-landscape-fs') {
+        this.rotateDismissed = true;
+        this.rotateRoot.innerHTML = '';
+        void this.enterMobileLandscapeFullscreen();
+        return;
+      }
+
       if (action === 'dismiss-rotate') {
         this.rotateDismissed = true;
         this.rotateRoot.innerHTML = '';
@@ -381,17 +431,21 @@ class GameApp {
 
       if (action === 'mute') {
         soundEngine.toggleMute();
+        const showFsHighlight = this.isTouchMobile() && !this.isFullscreen();
         if (!this.run) this.render(true);
-        else this.hudRoot.innerHTML = renderTopHudHtml(this.run, soundEngine.isMuted());
+        else this.hudRoot.innerHTML = renderTopHudHtml(this.run, soundEngine.isMuted(), showFsHighlight);
         return;
       }
 
       if (action === 'fullscreen') {
-        try {
-          if (!document.fullscreenElement) void document.documentElement.requestFullscreen?.();
-          else void document.exitFullscreen?.();
-        } catch {
-          // ignore
+        if (!this.isFullscreen()) {
+          void this.enterMobileLandscapeFullscreen();
+        } else {
+          try {
+            void document.exitFullscreen?.();
+          } catch {
+            // ignore
+          }
         }
         return;
       }
@@ -403,6 +457,9 @@ class GameApp {
       }
 
       if (action === 'new-run' || action === 'restart-run') {
+        if (this.isTouchMobile()) {
+          void this.enterMobileLandscapeFullscreen();
+        }
         clearSavedRun();
         this.selectedEnemyId = null;
         this.modal = { kind: 'none' };
@@ -413,6 +470,9 @@ class GameApp {
       }
 
       if (action === 'continue-run' && this.savedRun) {
+        if (this.isTouchMobile()) {
+          void this.enterMobileLandscapeFullscreen();
+        }
         this.rollVersion += 1;
         this.setRun(this.savedRun, true);
         return;

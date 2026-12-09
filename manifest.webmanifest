@@ -1,0 +1,11 @@
+{
+  "name": "骰命之塔 | Dice of the Spire",
+  "short_name": "骰命之塔",
+  "description": "Balatro × Slay the Spire 3D Dice-Poker Roguelike",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#140c08",
+  "theme_color": "#24160f"
+}

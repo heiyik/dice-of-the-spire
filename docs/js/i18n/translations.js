@@ -25,6 +25,8 @@ export const TRANSLATIONS                                         = {
     'common.equip_slots': '裝備 ({count}/3)',
     'common.cons_slots': '消耗品 ({count}/{max})',
     'common.deck_view': '查看 6 骰',
+    'common.deck_short': '6骰',
+    'common.fs_banner': '全螢幕',
     'common.close': '關閉',
     'common.confirm': '確認',
     'common.cancel': '取消',
@@ -38,9 +40,10 @@ export const TRANSLATIONS                                         = {
     'common.drawback_prefix': '⚠ 負面代價：',
     'common.no_equip': '裝備欄空置（上限 3 件）',
     'common.no_cons': '消耗品空置',
-    'common.rotate_title': '請將手機轉為橫向遊玩',
-    'common.rotate_desc': '《骰命之塔》為 16:9 經典桌遊橫屏設計，橫持可獲得最佳 3D 骰子操作視野。',
-    'common.rotate_bypass': '仍要以目前方向繼續',
+    'common.rotate_title': '切換至橫屏全螢幕遊玩',
+    'common.rotate_desc': '《骰命之塔》專為橫向大視野打造，點擊下方按鈕即可自動轉橫並進入全螢幕沉浸體驗！',
+    'common.enter_landscape_fs': '📱 一鍵進入橫屏全螢幕',
+    'common.rotate_bypass': '以目前畫面繼續',
 
     // === SUITS & ELEMENTS ===
     'suit.ruby': '紅寶（火）',
@@ -79,10 +82,10 @@ export const TRANSLATIONS                                         = {
 
     // === COMBAT UI ===
     'combat.turn': '第 {turn} 回合',
-    'combat.reroll_selected': '重擲已選 ({left})',
-    'combat.reroll_unselected': '保留已選 · 重擲其餘 ({left})',
-    'combat.play_hand': '打出組合 ({count}/5)',
-    'combat.select_5_hint': '請點擊 3D 骰子選出 5 粒組成撲克牌型（點擊目標敵人可切換單體攻擊對象）',
+    'combat.reroll_selected': '重擲所選 ({left})',
+    'combat.reroll_unselected': '保留重擲 ({left})',
+    'combat.play_hand': '出牌 ({count}/5)',
+    'combat.select_5_hint': '點擊 3D 骰子或下方圓牌選出 5 粒出牌（點擊敵人可切換目標）',
     'combat.preview_aoe': '全體 AOE',
     'combat.preview_single': '單體目標',
     'combat.preview_pierce': '穿透護盾',
@@ -449,6 +452,8 @@ export const TRANSLATIONS                                         = {
     'common.equip_slots': 'Relics ({count}/3)',
     'common.cons_slots': 'Items ({count}/{max})',
     'common.deck_view': '6 Dice',
+    'common.deck_short': 'Dice',
+    'common.fs_banner': 'Fullscreen',
     'common.close': 'Close',
     'common.confirm': 'Confirm',
     'common.cancel': 'Cancel',
@@ -462,8 +467,9 @@ export const TRANSLATIONS                                         = {
     'common.drawback_prefix': '⚠ Drawback: ',
     'common.no_equip': 'Empty Equipment Slots (Max 3)',
     'common.no_cons': 'No Consumables',
-    'common.rotate_title': 'Rotate to Landscape',
-    'common.rotate_desc': 'Dice of the Spire is crafted for 16:9 tabletop landscape play for optimal 3D dice control.',
+    'common.rotate_title': 'Switch to Landscape Fullscreen',
+    'common.rotate_desc': 'Dice of the Spire is designed for wide tabletop play. Tap below to enter Landscape Fullscreen!',
+    'common.enter_landscape_fs': '📱 Enter Fullscreen Landscape',
     'common.rotate_bypass': 'Continue Anyway',
 
     // === SUITS & ELEMENTS ===
@@ -503,10 +509,10 @@ export const TRANSLATIONS                                         = {
 
     // === COMBAT UI ===
     'combat.turn': 'Turn {turn}',
-    'combat.reroll_selected': 'Reroll Selected ({left})',
-    'combat.reroll_unselected': 'Keep Selected · Reroll Rest ({left})',
-    'combat.play_hand': 'Play Hand ({count}/5)',
-    'combat.select_5_hint': 'Tap 5 3D dice to form a Poker Hand (tap an enemy to switch single-target focus).',
+    'combat.reroll_selected': 'Reroll ({left})',
+    'combat.reroll_unselected': 'Keep & Roll ({left})',
+    'combat.play_hand': 'Play ({count}/5)',
+    'combat.select_5_hint': 'Tap 5 dice to build a Poker Hand (tap enemy to target).',
     'combat.preview_aoe': 'AOE All',
     'combat.preview_single': 'Single Target',
     'combat.preview_pierce': 'Piercing',

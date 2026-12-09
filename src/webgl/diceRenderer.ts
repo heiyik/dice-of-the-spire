@@ -415,16 +415,24 @@ export class ShowcaseDie3DController {
 
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(container);
+    window.addEventListener('resize', this.onWindowResize);
+    window.addEventListener('orientationchange', this.onWindowResize);
     this.resize();
     this.loop(performance.now());
   }
 
+  private onWindowResize = () => this.resize();
+
   private resize() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const w = Math.max(120, this.container.clientWidth);
-    const h = Math.max(120, this.container.clientHeight);
-    this.canvas.width = Math.round(w * dpr);
-    this.canvas.height = Math.round(h * dpr);
+    const w = Math.max(1, Math.round(this.container.clientWidth));
+    const h = Math.max(1, Math.round(this.container.clientHeight));
+    const bw = Math.round(w * dpr);
+    const bh = Math.round(h * dpr);
+    if (this.canvas.width !== bw || this.canvas.height !== bh) {
+      this.canvas.width = bw;
+      this.canvas.height = bh;
+    }
     if (this.bundle) {
       this.bundle.gl.viewport(0, 0, this.canvas.width, this.canvas.height);
     }
@@ -434,13 +442,20 @@ export class ShowcaseDie3DController {
     if (this.destroyed) return;
     this.rafId = requestAnimationFrame(this.loop);
 
+    const cw = Math.max(1, Math.round(this.container.clientWidth));
+    const ch = Math.max(1, Math.round(this.container.clientHeight));
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    if (this.canvas.width !== Math.round(cw * dpr) || this.canvas.height !== Math.round(ch * dpr)) {
+      this.resize();
+    }
+
     if (this.bundle) {
       const { gl } = this.bundle;
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       gl.useProgram(this.bundle.program);
 
-      const aspect = Math.max(0.5, this.canvas.width / Math.max(1, this.canvas.height));
+      const aspect = Math.max(0.25, this.canvas.width / Math.max(1, this.canvas.height));
       const proj = mat4Perspective((34 * Math.PI) / 180, aspect, 0.1, 20);
       const camPos: Vec3 = [0, 1.3, 3.6];
       const view = mat4LookAt(camPos, [0, 0, 0], [0, 1, 0]);
@@ -472,6 +487,8 @@ export class ShowcaseDie3DController {
     this.destroyed = true;
     cancelAnimationFrame(this.rafId);
     this.ro.disconnect();
+    window.removeEventListener('resize', this.onWindowResize);
+    window.removeEventListener('orientationchange', this.onWindowResize);
     if (this.bundle) disposeGLBundle(this.bundle);
     this.bundle = null;
   }
@@ -533,6 +550,8 @@ export class CombatDice3DController {
 
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(container);
+    window.addEventListener('resize', this.onWindowResize);
+    window.addEventListener('orientationchange', this.onWindowResize);
     this.resize();
 
     this.canvas.addEventListener('pointerdown', this.handlePointerDown);
@@ -542,12 +561,18 @@ export class CombatDice3DController {
     this.loop(performance.now());
   }
 
+  private onWindowResize = () => this.resize();
+
   private resize() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const w = Math.max(240, this.container.clientWidth);
-    const h = Math.max(120, this.container.clientHeight);
-    this.canvas.width = Math.round(w * dpr);
-    this.canvas.height = Math.round(h * dpr);
+    const w = Math.max(1, Math.round(this.container.clientWidth));
+    const h = Math.max(1, Math.round(this.container.clientHeight));
+    const bw = Math.round(w * dpr);
+    const bh = Math.round(h * dpr);
+    if (this.canvas.width !== bw || this.canvas.height !== bh) {
+      this.canvas.width = bw;
+      this.canvas.height = bh;
+    }
     if (this.bundle) {
       this.bundle.gl.viewport(0, 0, this.canvas.width, this.canvas.height);
     }
@@ -631,7 +656,7 @@ export class CombatDice3DController {
   };
 
   private handlePointerUp = (e: PointerEvent) => {
-    if (Math.hypot(e.clientX - this.downX, e.clientY - this.downY) > 12) return;
+    if (Math.hypot(e.clientX - this.downX, e.clientY - this.downY) > 14) return;
     const rect = this.canvas.getBoundingClientRect();
     const ndcX = ((e.clientX - rect.left) / rect.width) * 2 - 1;
     const ndcY = -((e.clientY - rect.top) / rect.height) * 2 + 1;
@@ -644,7 +669,7 @@ export class CombatDice3DController {
       let bestDie = -1;
 
       for (const rig of this.rigs) {
-        const hit = intersectRayDie(ray.origin, ray.dir, [rig.curX, rig.curY, 0], rig.curQuat, 0.58);
+        const hit = intersectRayDie(ray.origin, ray.dir, [rig.curX, rig.curY, 0], rig.curQuat, 0.68);
         if (hit && hit.t < bestT) {
           bestT = hit.t;
           bestDie = rig.dieIndex;
@@ -665,6 +690,14 @@ export class CombatDice3DController {
   private loop = (now: number) => {
     if (this.destroyed) return;
     this.rafId = requestAnimationFrame(this.loop);
+
+    const cw = Math.max(1, Math.round(this.container.clientWidth));
+    const ch = Math.max(1, Math.round(this.container.clientHeight));
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    if (this.canvas.width !== Math.round(cw * dpr) || this.canvas.height !== Math.round(ch * dpr)) {
+      this.resize();
+    }
+
     const dt = Math.min(0.05, (now - this.lastPrevTime) / 1000);
     this.lastPrevTime = now;
 
@@ -692,9 +725,19 @@ export class CombatDice3DController {
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       gl.useProgram(this.bundle.program);
 
-      const aspect = Math.max(0.5, this.canvas.width / Math.max(1, this.canvas.height));
-      const proj = mat4Perspective((32 * Math.PI) / 180, aspect, 0.1, 40);
-      const view = mat4LookAt(this.camPos, [0, 0.1, 0.05], [0, 1, 0]);
+      const aspect = Math.max(0.25, this.canvas.width / Math.max(1, this.canvas.height));
+      const vFov = (32 * Math.PI) / 180;
+      const count = Math.max(1, this.dice.length);
+      const spacing = count >= 7 ? 1.54 : 1.72;
+      const halfSpanX = ((count - 1) * spacing) / 2 + 0.85;
+      const halfSpanY = 0.92;
+      const distForHeight = halfSpanY / Math.tan(vFov / 2);
+      const distForWidth = halfSpanX / (Math.tan(vFov / 2) * aspect);
+      const camDist = Math.max(distForHeight, distForWidth) * 1.12;
+      this.camPos = [0, camDist * 0.82, camDist * 0.56];
+
+      const proj = mat4Perspective(vFov, aspect, 0.1, 40);
+      const view = mat4LookAt(this.camPos, [0, 0.04, 0], [0, 1, 0]);
       this.viewProj = mat4Mul(proj, view);
 
       gl.uniformMatrix4fv(this.bundle.uProjView, false, this.viewProj);
@@ -778,6 +821,8 @@ export class CombatDice3DController {
     this.destroyed = true;
     cancelAnimationFrame(this.rafId);
     this.ro.disconnect();
+    window.removeEventListener('resize', this.onWindowResize);
+    window.removeEventListener('orientationchange', this.onWindowResize);
     this.canvas.removeEventListener('pointerdown', this.handlePointerDown);
     this.canvas.removeEventListener('pointerup', this.handlePointerUp);
     this.canvas.removeEventListener('contextmenu', this.handleContextMenu);
@@ -829,6 +874,8 @@ export class CustomizerDie3DController {
 
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(container);
+    window.addEventListener('resize', this.onWindowResize);
+    window.addEventListener('orientationchange', this.onWindowResize);
     this.resize();
 
     this.canvas.addEventListener('pointerdown', this.handlePointerDown);
@@ -838,12 +885,18 @@ export class CustomizerDie3DController {
     this.loop(performance.now());
   }
 
+  private onWindowResize = () => this.resize();
+
   private resize() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const w = Math.max(200, this.container.clientWidth);
-    const h = Math.max(200, this.container.clientHeight);
-    this.canvas.width = Math.round(w * dpr);
-    this.canvas.height = Math.round(h * dpr);
+    const w = Math.max(1, Math.round(this.container.clientWidth));
+    const h = Math.max(1, Math.round(this.container.clientHeight));
+    const bw = Math.round(w * dpr);
+    const bh = Math.round(h * dpr);
+    if (this.canvas.width !== bw || this.canvas.height !== bh) {
+      this.canvas.width = bw;
+      this.canvas.height = bh;
+    }
     if (this.bundle) {
       this.bundle.gl.viewport(0, 0, this.canvas.width, this.canvas.height);
     }
@@ -922,6 +975,14 @@ export class CustomizerDie3DController {
   private loop = (now: number) => {
     if (this.destroyed) return;
     this.rafId = requestAnimationFrame(this.loop);
+
+    const cw = Math.max(1, Math.round(this.container.clientWidth));
+    const ch = Math.max(1, Math.round(this.container.clientHeight));
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    if (this.canvas.width !== Math.round(cw * dpr) || this.canvas.height !== Math.round(ch * dpr)) {
+      this.resize();
+    }
+
     const dt = Math.min(0.05, (now - this.lastPrevTime) / 1000);
     this.lastPrevTime = now;
 
@@ -953,7 +1014,9 @@ export class CustomizerDie3DController {
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       gl.useProgram(this.bundle.program);
 
-      const aspect = Math.max(0.5, this.canvas.width / Math.max(1, this.canvas.height));
+      const aspect = Math.max(0.25, this.canvas.width / Math.max(1, this.canvas.height));
+      const camZ = aspect < 1.1 ? 4.35 : 3.75;
+      this.camPos = [0, 0.3, camZ];
       const proj = mat4Perspective((34 * Math.PI) / 180, aspect, 0.1, 30);
       const view = mat4LookAt(this.camPos, [0, 0, 0], [0, 1, 0]);
       this.viewProj = mat4Mul(proj, view);
@@ -982,6 +1045,8 @@ export class CustomizerDie3DController {
     this.destroyed = true;
     cancelAnimationFrame(this.rafId);
     this.ro.disconnect();
+    window.removeEventListener('resize', this.onWindowResize);
+    window.removeEventListener('orientationchange', this.onWindowResize);
     this.canvas.removeEventListener('pointerdown', this.handlePointerDown);
     window.removeEventListener('pointermove', this.handlePointerMove);
     window.removeEventListener('pointerup', this.handlePointerUp);

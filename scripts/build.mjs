@@ -82,8 +82,11 @@ if (fs.existsSync(stylesSrcDir)) {
   }
 }
 
-// Copy index.html into dist/
+// Copy index.html and manifest.webmanifest into dist/
 fs.copyFileSync(path.join(ROOT, 'index.html'), path.join(DIST_DIR, 'index.html'));
+if (fs.existsSync(path.join(ROOT, 'manifest.webmanifest'))) {
+  fs.copyFileSync(path.join(ROOT, 'manifest.webmanifest'), path.join(DIST_DIR, 'manifest.webmanifest'));
+}
 
 // Ensure dist/js/package.json marks ESM cleanly if needed (root already has "type": "module")
 console.log(`Built ${compiledCount} JS modules -> ${DIST_DIR}`);

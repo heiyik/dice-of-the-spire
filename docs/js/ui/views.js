@@ -54,17 +54,23 @@ export function renderRotateOverlayHtml(dismissed         )         {
         <div class="rotate-icon">📱</div>
         <h2>${escapeHtml(t('common.rotate_title'))}</h2>
         <p style="font-size:0.9em;line-height:1.5">${escapeHtml(t('common.rotate_desc'))}</p>
-        <button class="brass-btn" data-action="dismiss-rotate">${escapeHtml(t('common.rotate_bypass'))}</button>
+        <button class="crimson-btn" style="width:100%;padding:0.7em 1em" data-action="enter-landscape-fs">
+          ${escapeHtml(t('common.enter_landscape_fs'))}
+        </button>
+        <button class="ghost-btn" style="color:var(--ink-dark);background:rgba(38,24,15,0.1)" data-action="dismiss-rotate">
+          ${escapeHtml(t('common.rotate_bypass'))}
+        </button>
       </div>
     </div>
   `;
 }
 
-export function renderTitleBodyHtml(savedStage               , muted         )         {
+export function renderTitleBodyHtml(savedStage               , muted         , showFsPrompt = false)         {
   const langLabel = getLocale() === 'zh-TW' ? 'EN' : '繁中';
   return `
     <div style="flex:1;display:flex;flex-direction:column;min-height:0;position:relative">
-      <div style="display:flex;justify-content:flex-end;gap:0.45em;padding:0.5em 0.8em 0">
+      <div style="display:flex;justify-content:flex-end;gap:0.45em;padding:0.45em 0.8em 0">
+        ${showFsPrompt ? `<button class="brass-btn" data-action="enter-landscape-fs">⛶ ${escapeHtml(t('common.fs_banner'))}</button>` : ''}
         <button class="ghost-btn" data-action="lang">${langLabel}</button>
         <button class="ghost-btn" data-action="mute">${muted ? '🔇' : '🔊'}</button>
       </div>
@@ -79,7 +85,7 @@ export function renderTitleBodyHtml(savedStage               , muted         )  
             <div>🔥 ${escapeHtml(t('title.feature_elements'))}</div>
           </div>
           <div class="title-actions">
-            <button class="crimson-btn" style="font-size:1.06em;padding:0.6em 1.45em" data-action="new-run">
+            <button class="crimson-btn" style="font-size:1.04em;padding:0.55em 1.35em" data-action="new-run">
               ⚔ ${escapeHtml(t('title.new_run'))}
             </button>
             ${
@@ -90,9 +96,9 @@ export function renderTitleBodyHtml(savedStage               , muted         )  
             <button class="ghost-btn" data-action="help">📖 ${escapeHtml(t('title.how_to_play'))}</button>
           </div>
         </div>
-        <div class="title-right wood-panel" style="padding:0.8em">
+        <div class="title-right wood-panel" style="padding:0.65em">
           <div id="showcase-3d-host" class="showcase-die-canvas"></div>
-          <div style="font-size:0.78em;color:var(--brass-bright);margin-top:0.35em;font-weight:700">
+          <div style="font-size:0.76em;color:var(--brass-bright);margin-top:0.25em;font-weight:700">
             ${escapeHtml(t('elem.legend'))}
           </div>
         </div>
@@ -101,7 +107,7 @@ export function renderTitleBodyHtml(savedStage               , muted         )  
   `;
 }
 
-export function renderTopHudHtml(run          , muted         )         {
+export function renderTopHudHtml(run          , muted         , showFsHighlight = false)         {
   const maxCons = getMaxConsumableSlots(run.equipment);
   const isCombat = run.phase === 'combat';
   const actTitle = t(`common.act${run.act}`);
@@ -144,16 +150,16 @@ export function renderTopHudHtml(run          , muted         )         {
       ${run.shield > 0 ? `<div class="hud-stat" style="color:#93c5fd"><span>🛡</span><span>${run.shield}</span></div>` : ''}
       <div class="hud-stat" style="color:#fde047"><span>🪙</span><span>${run.gold}g</span></div>
     </div>
-    <div class="hud-group">
+    <div class="hud-group hud-center">
       <div class="hud-slots" title="${escapeHtml(t('common.equip_slots', { count: run.equipment.length }))}">${equipHtml}</div>
       <div class="hud-slots" title="${escapeHtml(t('common.cons_slots', { count: run.consumables.length, max: maxCons }))}">${consHtml}</div>
     </div>
     <div class="hud-group">
-      <div class="hud-legend" title="${escapeHtml(t('elem.legend'))}">🔥&gt;🌿&gt;💧&gt;🔥 · ✨&gt;💀</div>
-      <button class="ghost-btn" data-action="open-deck">🎲 ${escapeHtml(t('common.deck_view'))}</button>
+      <button class="hud-legend" data-action="help" title="${escapeHtml(t('elem.legend'))}">🔥🌿💧✨<span class="hud-legend-text"> · ×1.25</span></button>
+      <button class="ghost-btn" data-action="open-deck">🎲 <span class="hud-deck-full">${escapeHtml(t('common.deck_view'))}</span><span class="hud-deck-short">${escapeHtml(t('common.deck_short'))}</span></button>
       <button class="ghost-btn" data-action="lang" aria-label="Switch Language">${langLabel}</button>
       <button class="ghost-btn" data-action="mute" aria-label="Toggle Sound">${muted ? '🔇' : '🔊'}</button>
-      <button class="ghost-btn" data-action="fullscreen" aria-label="Fullscreen">⛶</button>
+      <button class="ghost-btn ${showFsHighlight ? 'fs-highlight' : ''}" data-action="fullscreen" aria-label="Fullscreen">${showFsHighlight ? `⛶ ${escapeHtml(t('common.fs_banner'))}` : '⛶'}</button>
     </div>
   `;
 }
@@ -259,9 +265,10 @@ export function updateCombatPanelsHtml(run          , selectedEnemyId           
             : face.rankKind === 'even'
               ? '偶'
               : face.ranks.join('/');
+      const suitClass = face.suits.length >= 2 ? 'suit-wild' : `suit-${face.suits[0]}`;
 
       return `
-        <div class="die-chip-btn ${isSel ? 'selected' : ''}" style="cursor:pointer" data-die-idx="${idx}">
+        <div class="die-chip-btn ${suitClass} ${isSel ? 'selected' : ''}" style="cursor:pointer" data-die-idx="${idx}">
           <span>${die.isVirtual ? '👻' : `#${idx + 1}`}: ${rankTxt}${suitIcons}</span>
           ${face.badgeText ? `<span style="color:#fde68a;font-size:0.9em">${escapeHtml(face.badgeText)}</span>` : ''}
           <button class="die-chip-inspect" data-inspect-die="${idx}" title="${escapeHtml(t('combat.inspect_die'))}">🔍</button>
