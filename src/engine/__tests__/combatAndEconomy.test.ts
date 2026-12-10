@@ -292,38 +292,64 @@ test('tracks consecutive combo streaks within a fight, records lastEnemyActions,
   assert.ok(run.combat!.lastEnemyActions && run.combat!.lastEnemyActions.length >= 1);
   const firstAction = run.combat!.lastEnemyActions![0];
   assert.equal(firstAction.intentType, 'attack');
-  // Shield after high_card (+4) plus existing shield (+3) = 7 vs 8 dmg -> blocked=7, damageToPlayer=1
-  assert.equal(firstAction.blockedByShield, 7);
-  assert.equal(firstAction.damageToPlayer, 1);
+  // Shield after high_card (0 inherent + 1 from rank-1 shield pip) plus existing shield (3) = 4 vs 8 dmg -> blocked=4, damageToPlayer=4
+  assert.equal(firstAction.blockedByShield, 4);
+  assert.equal(firstAction.damageToPlayer, 4);
 
   const preview2 = previewSelectedHand(setSelectedDice(run, [0]), run.combat!.enemies[0].id);
   assert.equal(preview2?.best.comboStreakApplied, 2);
   assert.equal(preview2?.best.comboMult, 1.1);
+  assert.equal(preview2?.best.elemComboStreakApplied, 2);
+  assert.equal(preview2?.best.elemComboMult, 1.1);
 
   run = resolvePlayerAttackStep(setSelectedDice(run, [0]), run.combat!.enemies[0].id);
   assert.equal(run.combat!.comboStreak, 2);
+  assert.equal(run.combat!.elemComboStreak, 2);
 
-  // Starting a fresh stage combat resets streak to 0
+  // Starting a fresh stage combat resets streaks to 0
   run = startCombat(run, 2, false, false, () => 0.1);
   assert.equal(run.combat!.lastComboHandType, null);
   assert.equal(run.combat!.comboStreak, 0);
+  assert.equal(run.combat!.elemComboStreak, 0);
 });
 
-test('pre-generates 5-stage branching ActMap per act, tracks visited nodes, and refreshes on Act 2', () => {
+test('pre-generates 10-stage branching ActMap per act with 1-2 Shops & Rests, Elite/Boss modifiers, and Act 2 transition', () => {
+  for (let s = 0; s < 50; s += 1) {
+    let call = 0;
+    const seqRng = () => {
+      call += 1;
+      return ((s * 37 + call * 13) % 97) / 97;
+    };
+    const r = createNewRun(100 + s, seqRng);
+    assert.ok(r.actMap);
+    assert.equal(r.actMap!.nodes.length, 26); // Stage 1(1) + Stages 2..9(8*3) + Stage 10(1 Boss) = 26
+    const shops = r.actMap!.nodes.filter((n) => n.type === 'shop');
+    const rests = r.actMap!.nodes.filter((n) => n.type === 'rest');
+    assert.ok(shops.length >= 1 && shops.length <= 2, `Expected 1-2 shops, got ${shops.length}`);
+    assert.ok(rests.length >= 1 && rests.length <= 2, `Expected 1-2 rests, got ${rests.length}`);
+
+    const eliteNodes = r.actMap!.nodes.filter((n) => n.type === 'elite');
+    for (const en of eliteNodes) {
+      assert.ok(en.stageModifierId && en.stageModifierId.startsWith('elite_'));
+    }
+    const bossNode = r.actMap!.nodes.find((n) => n.stage === 10);
+    assert.equal(bossNode?.type, 'boss');
+    assert.ok(bossNode?.stageModifierId && bossNode.stageModifierId.startsWith('boss_'));
+  }
+
   let run = createNewRun(777, () => 0.2);
-  assert.ok(run.actMap);
   assert.equal(run.actMap!.act, 1);
   assert.equal(run.actMap!.startStage, 1);
-  // Stages 1(1) + 2(3) + 3(3) + 4(3) + 5(1 Boss) = 11 nodes
-  assert.equal(run.actMap!.nodes.length, 11);
   assert.equal(run.actMap!.visitedNodeIds.length, 1);
   assert.equal(run.actMap!.currentNodeId, 'map_s1_start');
 
-  // Win Stage 1 -> pick face -> finish customization -> route_select for Stage 2
+  // Win Stage 1 -> pick 1 face -> finish customization -> route_select for Stage 2
   run.combat!.enemies.forEach((e) => {
     e.hp = 0;
   });
   run = advanceAfterCombatWin(run, () => 0.2);
+  assert.equal(run.faceRewards.length, 3);
+  assert.equal(run.faceRewardPickCount, 1);
   run = pickFaceReward(run, run.faceRewards[0].id);
   run = finishCustomizationAndRollRoutes(run, () => 0.2);
 
@@ -335,33 +361,152 @@ test('pre-generates 5-stage branching ActMap per act, tracks visited nodes, and 
   assert.equal(run.actMap!.currentNodeId, pickedStage2.id);
   assert.ok(run.actMap!.visitedNodeIds.includes(pickedStage2.id));
 
-  // Advance stages cleanly up to Stage 5 Boss -> then Act 2 Stage 6 generates fresh ActMap
-  if (run.phase === 'combat') {
-    run.combat!.enemies.forEach((e) => {
-      e.hp = 0;
-    });
-    run = advanceAfterCombatWin(run, () => 0.2);
-    run = pickFaceReward(run, run.faceRewards[0].id);
-    run = finishCustomizationAndRollRoutes(run, () => 0.2);
-  } else {
-    run = advanceAfterNonCombatNode(run, () => 0.2);
-  }
-  assert.equal(run.phase, 'route_select');
-
-  // Force stage 5 victory into Act 2 transition
-  let stage5Run = startCombat({ ...run, stage: 5, act: 1 }, 5, false, true, () => 0.2);
-  stage5Run.combat!.enemies.forEach((e) => {
+  // Force Stage 10 Boss victory -> equip_reward (3-choose-1) -> Act 2 Stage 11
+  let stage10Run = startCombat({ ...run, stage: 10, act: 1 }, 10, false, true, () => 0.2);
+  stage10Run.combat!.enemies.forEach((e) => {
     e.hp = 0;
   });
-  stage5Run = advanceAfterCombatWin(stage5Run, () => 0.2);
-  stage5Run = pickFaceReward(stage5Run, stage5Run.faceRewards[0].id);
-  stage5Run = finishCustomizationAndRollRoutes(stage5Run, () => 0.2);
-
-  assert.equal(stage5Run.act, 2);
-  assert.ok(stage5Run.actMap);
-  assert.equal(stage5Run.actMap!.act, 2);
-  assert.equal(stage5Run.actMap!.startStage, 6);
-  assert.equal(stage5Run.routeOptions.length, 3);
+  stage10Run = advanceAfterCombatWin(stage10Run, () => 0.2);
+  assert.equal(stage10Run.phase, 'equip_reward');
+  assert.equal(stage10Run.equipRewards.length, 3);
 });
+
+test('supports Elite 4-choose-2 face rewards and Boss 3-choose-1 equipment replace or +60g skip', async () => {
+  const rs = await import('../runState');
+  let run = createNewRun(404, () => 0.25);
+
+  // Elite fight win -> 4 faces, pick 2 -> customize with 2 tray faces
+  let eliteRun = startCombat(run, 4, true, false, () => 0.25);
+  eliteRun.combat!.enemies.forEach((e) => {
+    e.hp = 0;
+  });
+  eliteRun = advanceAfterCombatWin(eliteRun, () => 0.25);
+  assert.equal(eliteRun.phase, 'face_reward');
+  assert.equal(eliteRun.faceRewards.length, 4);
+  assert.equal(eliteRun.faceRewardPickCount, 2);
+
+  eliteRun = pickFaceReward(eliteRun, eliteRun.faceRewards[0].id);
+  assert.equal(eliteRun.phase, 'face_reward');
+  assert.equal(eliteRun.faceRewardPickedIds.length, 1);
+  // Toggle off & re-pick
+  eliteRun = pickFaceReward(eliteRun, eliteRun.faceRewards[0].id);
+  assert.equal(eliteRun.faceRewardPickedIds.length, 0);
+  eliteRun = pickFaceReward(eliteRun, eliteRun.faceRewards[0].id);
+  eliteRun = pickFaceReward(eliteRun, eliteRun.faceRewards[1].id);
+  assert.equal(eliteRun.phase, 'customize');
+  assert.equal(eliteRun.customizeDraft?.tray.length, 2);
+
+  // Boss equip reward with <3 slots claims directly into Act 2
+  let bossRun = startCombat({ ...run, stage: 10, act: 1 }, 10, false, true, () => 0.25);
+  bossRun.combat!.enemies.forEach((e) => {
+    e.hp = 0;
+  });
+  bossRun = advanceAfterCombatWin(bossRun, () => 0.25);
+  const reward0 = bossRun.equipRewards[0];
+  const claimed = rs.claimBossEquipmentReward(bossRun, reward0.id, null, () => 0.25);
+  assert.equal(claimed.equipment.length, 1);
+  assert.equal(claimed.equipment[0].id, reward0.id);
+  assert.equal(claimed.phase, 'route_select');
+  assert.equal(claimed.act, 2);
+  assert.equal(claimed.actMap?.startStage, 11);
+
+  // Boss equip reward with 3/3 slots requires replaceEquipId or skip for +60g
+  let fullBossRun = {
+    ...bossRun,
+    equipment: [
+      getEquipmentById('titan_belt'),
+      getEquipmentById('twin_signet'),
+      getEquipmentById('tidal_grimoire'),
+    ].filter((eq) => !bossRun.equipRewards.some((r) => r.id === eq.id)),
+  };
+  if (fullBossRun.equipment.length === 3) {
+    const blockedClaim = rs.claimBossEquipmentReward(fullBossRun, fullBossRun.equipRewards[0].id);
+    assert.equal(blockedClaim.phase, 'equip_reward');
+    const replaced = rs.claimBossEquipmentReward(
+      fullBossRun,
+      fullBossRun.equipRewards[0].id,
+      'titan_belt',
+      () => 0.25,
+    );
+    assert.equal(replaced.equipment.length, 3);
+    assert.equal(replaced.equipment.some((e) => e.id === 'titan_belt'), false);
+    assert.equal(replaced.phase, 'route_select');
+  }
+
+  const skipped = rs.skipBossEquipmentForGold(bossRun, () => 0.25);
+  assert.equal(skipped.gold, bossRun.gold + 60);
+  assert.equal(skipped.phase, 'route_select');
+  assert.equal(skipped.act, 2);
+});
+
+test('enforces pure single-action enemy intents, 1-turn damage reduction, Undead Elite/Boss gating, stage modifiers, and lowered Tier 3-4 weights', async () => {
+  const enMod = await import('../catalog/enemies');
+  const tierMod = await import('../tier');
+  const mod = await import('../combat');
+
+  // Verify reduced Epic (T3) & Legendary (T4) drop weights in Act 1 Normal/Shop
+  assert.equal(tierMod.TIER_WEIGHTS_BY_ACT_AND_SOURCE[1].normal[3], 35);
+  assert.equal(tierMod.TIER_WEIGHTS_BY_ACT_AND_SOURCE[1].normal[4], 5);
+
+  // Verify all enemy archetypes use pure single-action intents (no heal/debuff_weak, 0 dmg on shield/DR/summon)
+  for (const arch of Object.values(enMod.ENEMY_ARCHETYPES)) {
+    for (const intent of arch.intents) {
+      assert.ok(
+        ['attack', 'multi_attack', 'shield', 'damage_reduction', 'buff_attack', 'summon_totem'].includes(
+          intent.type,
+        ),
+      );
+      if (intent.type === 'shield' || intent.type === 'damage_reduction' || intent.type === 'summon_totem') {
+        assert.equal(intent.value, 0);
+      }
+    }
+  }
+
+  // Normal encounters across Acts 1-3 never include undead
+  for (const act of [1, 2, 3]) {
+    const stage = (act - 1) * 10 + 2;
+    for (const rVal of [0, 0.25, 0.5, 0.75, 0.99]) {
+      const enemies = enMod.generateEncounterEnemies(stage, false, false, () => rVal);
+      for (const e of enemies) {
+        assert.notEqual(e.element, 'undead');
+      }
+    }
+  }
+
+  // Elites roll both undead (rng < 0.5) and elemental (rng >= 0.5)
+  assert.equal(enMod.generateEncounterEnemies(4, true, false, () => 0.1)[0].element, 'undead');
+  assert.notEqual(enMod.generateEncounterEnemies(4, true, false, () => 0.9)[0].element, 'undead');
+
+  // Damage reduction intent lasts 1 player turn & expires when enemy acts again
+  let drRun = createNewRun(808, () => 0.1);
+  drRun.combat!.enemies[0].hp = 100;
+  drRun.combat!.enemies[0].maxHp = 100;
+  drRun.combat!.enemies[0].intent = { type: 'damage_reduction', value: 0, damageReductionPct: 0.35 };
+  drRun = resolveEnemyTurnStep(drRun, () => 0.9);
+  assert.equal(drRun.combat!.enemies[0].damageReductionTurns, 1);
+  assert.equal(drRun.combat!.enemies[0].damageReductionPct, 0.35);
+
+  // Next enemy turn clears DR before executing its new intent
+  drRun.combat!.enemies[0].intent = { type: 'shield', value: 0, shieldValue: 10 };
+  drRun = resolveEnemyTurnStep(drRun, () => 0.1);
+  assert.equal(drRun.combat!.enemies[0].damageReductionTurns, 0);
+  assert.equal(drRun.combat!.enemies[0].shield, 10);
+
+  // Stage modifiers: boss_four_dice_shackle, boss_fate_lock, elite_blood_reroll
+  const baseRun = createNewRun(909, () => 0.1);
+  const shackleRun = startCombat(baseRun, 10, false, true, () => 0.1, 'boss_four_dice_shackle');
+  assert.equal(mod.getMaxPlayableDice(shackleRun), 4);
+  const sel5 = setSelectedDice(shackleRun, [0, 1, 2, 3, 4]);
+  assert.equal(sel5.combat!.selectedDiceIndices.length, 4);
+
+  const fateRun = startCombat(baseRun, 10, false, true, () => 0.1, 'boss_fate_lock');
+  assert.equal(mod.isRerollDisabled(fateRun), true);
+  assert.equal(rerollDice(fateRun, [0], () => 0.5).rerollsLeft, fateRun.rerollsLeft);
+
+  const bloodRun = startCombat(baseRun, 4, true, false, () => 0.1, 'elite_blood_reroll');
+  const afterBloodReroll = rerollDice(bloodRun, [0], () => 0.5);
+  assert.equal(afterBloodReroll.hp, bloodRun.hp - 3);
+});
+
 
 

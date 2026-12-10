@@ -1,15 +1,18 @@
 import { generateShopConsumableOffers, createConsumableInstance } from './catalog/consumables.js';
-import { EQUIPMENT_CATALOG, generateShopEquipmentOffers, getEquipmentById } from './catalog/equipment.js';
+import { EQUIPMENT_CATALOG, generateShopEquipmentOffers } from './catalog/equipment.js';
 import { generateRandomEvent } from './catalog/events.js';
 import { generateFaceRewardChoices } from './catalog/faces.js';
+import { rollStageModifier } from './catalog/modifiers.js';
 import { applyHeal, getMaxRerolls, startCombat } from './combat.js';
 import {
   BASE_CONSUMABLE_SLOTS,
   BASE_RUN_REROLLS,
+  BOSS_SKIP_EQUIP_GOLD,
   MAX_EQUIPMENT_SLOTS,
   MAX_STAGES,
   SAVE_STORAGE_KEY,
   SAVE_VERSION,
+  STAGES_PER_ACT,
   STARTING_GOLD,
   STARTING_HP,
   createStartingDice,
@@ -30,8 +33,8 @@ import {
                  
 
 export function getActForStage(stage        )            {
-  if (stage <= 5) return 1;
-  if (stage <= 10) return 2;
+  if (stage <= STAGES_PER_ACT) return 1;
+  if (stage <= STAGES_PER_ACT * 2) return 2;
   return 3;
 }
 
@@ -43,6 +46,68 @@ export function getMaxConsumableSlots(equipment                 )         {
   return BASE_CONSUMABLE_SLOTS + bonus;
 }
 
+function pickNonConsecutiveColumns(pool          , count        , rng              )           {
+  const picked           = [];
+  let remaining = [...pool];
+  for (let i = 0; i < count && remaining.length > 0; i += 1) {
+    const raw = Math.floor(rng() * remaining.length);
+    const idx = Math.max(0, Math.min(remaining.length - 1, raw));
+    const col = remaining[idx];
+    picked.push(col);
+    remaining = remaining.filter((c) => Math.abs(c - col) >= 2);
+  }
+  return picked.sort((a, b) => a - b);
+}
+
+function pickOptionFromPool   (pool     , rng              )    {
+  const raw = Math.floor(rng() * pool.length);
+  const idx = Math.max(0, Math.min(pool.length - 1, raw));
+  return pool[idx];
+}
+
+function generateMiddleColumnOptions(
+  nextStage        ,
+  col        ,
+  includeShop         ,
+  includeRest         ,
+  allowElite         ,
+  rng              ,
+)               {
+  const picked                  = ['combat'];
+  if (includeShop) picked.push('shop');
+  if (includeRest) picked.push('rest');
+
+  const fillPool                  = allowElite ? ['combat', 'elite', 'event'] : ['combat', 'event'];
+  while (picked.length < 3) {
+    const available = fillPool.filter(
+      (candidate) =>
+        !picked.includes(candidate) ||
+        (candidate === 'combat' && picked.filter((p) => p === 'combat').length < 2),
+    );
+    const pool = available.length > 0 ? available : ['combat'                 ];
+    picked.push(pickOptionFromPool(pool, rng));
+  }
+
+  for (let i = picked.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(rng() * (i + 1));
+    [picked[i], picked[j]] = [picked[j], picked[i]];
+  }
+
+  return picked.map((type, laneIdx) => {
+    const mod = type === 'elite' ? rollStageModifier('elite', rng) : null;
+    return {
+      id: `route_${nextStage}_${col}_${laneIdx}_${type}`,
+      stage: nextStage,
+      lane: laneIdx             ,
+      type,
+      titleKey: `route.${type}.title`,
+      descKey: `route.${type}.desc`,
+      nextIds: [],
+      stageModifierId: mod?.id,
+    };
+  });
+}
+
 export function generateActMap(
   act           ,
   startStage        ,
@@ -51,7 +116,26 @@ export function generateActMap(
   const nodes               = [];
   const stageColumns                 = [];
 
-  for (let col = 0; col < 5; col += 1) {
+  // Plan 1-2 Shops and 1-2 Rest Bases per 10-stage Act (non-consecutive)
+  const shopCount = rng() < 0.5 ? 1 : 2;
+  const restCount = rng() < 0.5 ? 1 : 2;
+
+  const shopEligible = startStage === 1 ? [2, 3, 4, 5, 6, 7, 8] : [1, 2, 3, 4, 5, 6, 7, 8];
+  const shopCols = new Set(pickNonConsecutiveColumns(shopEligible, shopCount, rng));
+
+  const lateRestPool = [6, 7, 8];
+  const firstRest = pickOptionFromPool(lateRestPool, rng);
+  const restCols = new Set        ([firstRest]);
+  if (restCount >= 2) {
+    const earlyRestPool = (startStage === 1 ? [2, 3, 4, 5, 6, 7, 8] : [1, 2, 3, 4, 5, 6, 7, 8]).filter(
+      (c) => Math.abs(c - firstRest) >= 2,
+    );
+    if (earlyRestPool.length > 0) {
+      restCols.add(pickOptionFromPool(earlyRestPool, rng));
+    }
+  }
+
+  for (let col = 0; col < STAGES_PER_ACT; col += 1) {
     const stage = startStage + col;
     if (col === 0 && startStage === 1) {
       const startNode             = {
@@ -65,7 +149,8 @@ export function generateActMap(
       };
       stageColumns.push([startNode]);
       nodes.push(startNode);
-    } else if (col === 4) {
+    } else if (col === STAGES_PER_ACT - 1) {
+      const bossMod = rollStageModifier('boss', rng);
       const bossNode             = {
         id: `route_boss_${stage}`,
         stage,
@@ -74,26 +159,26 @@ export function generateActMap(
         titleKey: 'route.boss.title',
         descKey: 'route.boss.desc',
         nextIds: [],
+        stageModifierId: bossMod.id,
       };
       stageColumns.push([bossNode]);
       nodes.push(bossNode);
     } else {
-      const opts = generateRouteOptions(stage, rng);
-      const colNodes               = opts.map((opt, laneIdx) => ({
-        id: opt.id,
+      const allowElite = startStage === 1 ? col >= 2 : true;
+      const colNodes = generateMiddleColumnOptions(
         stage,
-        lane: laneIdx             ,
-        type: opt.type,
-        titleKey: opt.titleKey,
-        descKey: opt.descKey,
-        nextIds: [],
-      }));
+        col,
+        shopCols.has(col),
+        restCols.has(col),
+        allowElite,
+        rng,
+      );
       stageColumns.push(colNodes);
       nodes.push(...colNodes);
     }
   }
 
-  for (let col = 0; col < 4; col += 1) {
+  for (let col = 0; col < STAGES_PER_ACT - 1; col += 1) {
     const nextIds = stageColumns[col + 1].map((n) => n.id);
     for (const n of stageColumns[col]) {
       n.nextIds = [...nextIds];
@@ -129,12 +214,16 @@ export function createNewRun(seed = Date.now(), rng               = Math.random)
     shield: 0,
     gold: STARTING_GOLD,
     rerollsLeft: BASE_RUN_REROLLS,
-    dice: createStartingDice(),
+    dice: createStartingDice(rng),
     equipment: [],
     consumables: [],
     scalingBonuses: {},
     combat: null,
     faceRewards: [],
+    faceRewardPickCount: 1,
+    faceRewardPickedIds: [],
+    equipRewards: [],
+    pendingBossEquipId: null,
     customizeDraft: null,
     routeOptions: [],
     actMap,
@@ -151,19 +240,21 @@ export function createNewRun(seed = Date.now(), rng               = Math.random)
     },
   };
 
-  return startCombat(initialRun, 1, false, false, rng);
+  return startCombat(initialRun, 1, false, false, rng, null);
 }
 
 /**
- * Called by UI/engine once a combat ends in victory (all enemies HP === 0)
- * to transition into Victory (Stage 15 first time) or 3-choose-1 Face Reward!
+ * Called by UI/engine once a combat ends in victory (all enemies HP === 0):
+ * - Stage 30 first clear -> Victory screen
+ * - Boss -> 3-choose-1 Equipment Reward
+ * - Elite -> 4-choose-2 Face Reward
+ * - Normal -> 3-choose-1 Face Reward
  */
 export function advanceAfterCombatWin(run          , rng               = Math.random)           {
   if (!run.combat || !run.combat.enemies.every((e) => e.hp <= 0)) {
     return run;
   }
 
-  // If Stage 15 Boss cleared and not yet endless -> Victory screen (player can then enter Endless!)
   if (run.stage === MAX_STAGES && !run.isEndless) {
     return {
       ...run,
@@ -172,33 +263,79 @@ export function advanceAfterCombatWin(run          , rng               = Math.ra
     };
   }
 
-  const source = run.combat.isBoss ? 'boss' : run.combat.isElite ? 'elite' : 'normal';
-  const faceRewards = generateFaceRewardChoices(run.act, source, rng);
-
-  // Boss/Elite also drops a bonus consumable if space exists!
-  let nextConsumables = [...run.consumables];
-  if ((run.combat.isBoss || run.combat.isElite) && nextConsumables.length < getMaxConsumableSlots(run.equipment)) {
-    const bonus = generateShopConsumableOffers(run.act, source, 1, rng)[0];
-    if (bonus) nextConsumables.push(bonus);
+  if (run.combat.isBoss) {
+    const ownedIds = run.equipment.map((e) => e.id);
+    const equipRewards = generateShopEquipmentOffers(ownedIds, run.act, 'boss', 3, rng);
+    if (equipRewards.length === 0) {
+      const { nextAct, actMap, routes } = buildRouteStateForNextStage(run, rng);
+      return {
+        ...run,
+        gold: run.gold + BOSS_SKIP_EQUIP_GOLD,
+        phase: 'route_select',
+        combat: null,
+        equipRewards: [],
+        pendingBossEquipId: null,
+        routeOptions: routes,
+        actMap,
+        act: nextAct,
+      };
+    }
+    return {
+      ...run,
+      phase: 'equip_reward',
+      combat: null,
+      equipRewards,
+      pendingBossEquipId: null,
+      faceRewards: [],
+      faceRewardPickCount: 1,
+      faceRewardPickedIds: [],
+    };
   }
 
+  if (run.combat.isElite) {
+    const faceRewards = generateFaceRewardChoices(run.act, 'elite', rng, 4);
+    return {
+      ...run,
+      phase: 'face_reward',
+      combat: null,
+      faceRewards,
+      faceRewardPickCount: 2,
+      faceRewardPickedIds: [],
+    };
+  }
+
+  const faceRewards = generateFaceRewardChoices(run.act, 'normal', rng, 3);
   return {
     ...run,
     phase: 'face_reward',
     combat: null,
-    consumables: nextConsumables,
     faceRewards,
+    faceRewardPickCount: 1,
+    faceRewardPickedIds: [],
   };
 }
 
 export function enterEndlessMode(run          , rng               = Math.random)           {
-  const source = 'boss';
-  const faceRewards = generateFaceRewardChoices(3, source, rng);
+  const ownedIds = run.equipment.map((e) => e.id);
+  const equipRewards = generateShopEquipmentOffers(ownedIds, 3, 'boss', 3, rng);
+  if (equipRewards.length === 0) {
+    const { nextAct, actMap, routes } = buildRouteStateForNextStage(run, rng);
+    return {
+      ...run,
+      isEndless: true,
+      gold: run.gold + BOSS_SKIP_EQUIP_GOLD,
+      phase: 'route_select',
+      routeOptions: routes,
+      actMap,
+      act: nextAct,
+    };
+  }
   return {
     ...run,
     isEndless: true,
-    phase: 'face_reward',
-    faceRewards,
+    phase: 'equip_reward',
+    equipRewards,
+    pendingBossEquipId: null,
   };
 }
 
@@ -206,12 +343,146 @@ export function pickFaceReward(run          , faceId        )           {
   const chosen = run.faceRewards.find((f) => f.id === faceId);
   if (!chosen) return run;
 
-  const draft = createCustomizeDraft(run.dice, [chosen]);
+  if (run.faceRewardPickCount <= 1) {
+    const draft = createCustomizeDraft(run.dice, [chosen]);
+    return {
+      ...run,
+      phase: 'customize',
+      faceRewards: [],
+      faceRewardPickCount: 1,
+      faceRewardPickedIds: [],
+      customizeDraft: draft,
+    };
+  }
+
+  const already = run.faceRewardPickedIds.includes(faceId);
+  const nextPicked = already
+    ? run.faceRewardPickedIds.filter((id) => id !== faceId)
+    : [...run.faceRewardPickedIds, faceId];
+
+  if (nextPicked.length < run.faceRewardPickCount) {
+    return {
+      ...run,
+      faceRewardPickedIds: nextPicked,
+    };
+  }
+
+  const pickedFaces = nextPicked
+    .map((id) => run.faceRewards.find((f) => f.id === id))
+    .filter((f)               => Boolean(f));
+
+  const draft = createCustomizeDraft(run.dice, pickedFaces);
   return {
     ...run,
     phase: 'customize',
     faceRewards: [],
+    faceRewardPickCount: 1,
+    faceRewardPickedIds: [],
     customizeDraft: draft,
+  };
+}
+
+export function selectPendingBossEquip(
+  run          ,
+  equipId        ,
+  rng               = Math.random,
+)           {
+  if (!run.equipRewards.some((e) => e.id === equipId)) return run;
+  if (run.equipment.length < MAX_EQUIPMENT_SLOTS) {
+    return claimBossEquipmentReward(run, equipId, null, rng);
+  }
+  return {
+    ...run,
+    pendingBossEquipId: equipId,
+  };
+}
+
+export function cancelPendingBossEquip(run          )           {
+  return {
+    ...run,
+    pendingBossEquipId: null,
+  };
+}
+
+export function claimBossEquipmentReward(
+  run          ,
+  equipId        ,
+  replaceEquipId                = null,
+  rng               = Math.random,
+)           {
+  const incoming = run.equipRewards.find((e) => e.id === equipId);
+  if (!incoming) return run;
+  if (run.equipment.some((e) => e.id === incoming.id)) return run;
+
+  let nextEquipment = [...run.equipment];
+  let nextMaxHp = run.maxHp;
+  let nextHp = run.hp;
+  let nextGold = run.gold;
+  let nextConsumables = [...run.consumables];
+
+  if (nextEquipment.length >= MAX_EQUIPMENT_SLOTS) {
+    if (!replaceEquipId) return run;
+    const removed = nextEquipment.find((e) => e.id === replaceEquipId);
+    if (!removed) return run;
+    nextEquipment = nextEquipment.filter((e) => e.id !== replaceEquipId);
+    if (removed.effects.maxHpBonus) {
+      nextMaxHp = Math.max(15, nextMaxHp - removed.effects.maxHpBonus);
+      nextHp = Math.min(nextMaxHp, nextHp);
+    }
+  }
+
+  nextEquipment.push(incoming);
+  if (incoming.effects.maxHpBonus) {
+    nextMaxHp = Math.max(15, nextMaxHp + incoming.effects.maxHpBonus);
+    if (incoming.effects.maxHpBonus > 0) {
+      nextHp = Math.min(nextMaxHp, nextHp + incoming.effects.maxHpBonus);
+    } else {
+      nextHp = Math.min(nextMaxHp, nextHp);
+    }
+  }
+
+  let nextRerolls = run.rerollsLeft;
+  if (incoming.effects.maxRerollBonus && incoming.effects.maxRerollBonus > 0) {
+    nextRerolls += incoming.effects.maxRerollBonus;
+  }
+
+  const maxSlotsAfter = getMaxConsumableSlots(nextEquipment);
+  while (nextConsumables.length > maxSlotsAfter) {
+    const trimmed = nextConsumables.pop();
+    if (trimmed) {
+      nextGold += Math.floor(trimmed.price * 0.5);
+    }
+  }
+
+  const { nextAct, actMap, routes } = buildRouteStateForNextStage(run, rng);
+  return {
+    ...run,
+    maxHp: nextMaxHp,
+    hp: nextHp,
+    gold: nextGold,
+    rerollsLeft: nextRerolls,
+    equipment: nextEquipment,
+    consumables: nextConsumables,
+    equipRewards: [],
+    pendingBossEquipId: null,
+    phase: 'route_select',
+    routeOptions: routes,
+    actMap,
+    act: nextAct,
+  };
+}
+
+export function skipBossEquipmentForGold(run          , rng               = Math.random)           {
+  const { nextAct, actMap, routes } = buildRouteStateForNextStage(run, rng);
+  return {
+    ...run,
+    gold: run.gold + BOSS_SKIP_EQUIP_GOLD,
+    equipRewards: [],
+    pendingBossEquipId: null,
+    phase: 'route_select',
+    routeOptions: routes,
+    actMap,
+    act: nextAct,
   };
 }
 
@@ -223,7 +494,7 @@ function buildRouteStateForNextStage(
   const nextAct = getActForStage(nextStage);
 
   let actMap = run.actMap;
-  if (!actMap || nextStage < actMap.startStage || nextStage > actMap.startStage + 4) {
+  if (!actMap || nextStage < actMap.startStage || nextStage > actMap.startStage + (STAGES_PER_ACT - 1)) {
     actMap = generateActMap(nextAct, nextStage, rng);
   }
 
@@ -235,6 +506,7 @@ function buildRouteStateForNextStage(
           type: n.type,
           titleKey: n.titleKey,
           descKey: n.descKey,
+          stageModifierId: n.stageModifierId,
         }))
       : generateRouteOptions(nextStage, rng);
 
@@ -265,27 +537,21 @@ export function finishCustomizationAndRollRoutes(
 }
 
 export function generateRouteOptions(nextStage        , rng               = Math.random)                {
-  // Stages 5, 10, 15 (and every 5th in endless) are Boss fights
-  if (nextStage % 5 === 0) {
+  // Stages 10, 20, 30 (and every 10th in endless) are Boss fights
+  if (nextStage % STAGES_PER_ACT === 0) {
+    const bossMod = rollStageModifier('boss', rng);
     return [
       {
         id: `route_boss_${nextStage}`,
         type: 'boss',
         titleKey: 'route.boss.title',
         descKey: 'route.boss.desc',
+        stageModifierId: bossMod.id,
       },
     ];
   }
 
-  const makeRoute = (type               , idx        )              => ({
-    id: `route_${nextStage}_${idx}_${type}`,
-    type,
-    titleKey: `route.${type}.title`,
-    descKey: `route.${type}.desc`,
-  });
-
-  // Stages 4, 9, 14 (pre-boss) guarantee at least one Shop or Rest Base
-  const isPreBoss = nextStage % 5 === 4;
+  const isPreBoss = nextStage % STAGES_PER_ACT === STAGES_PER_ACT - 1;
   const nonBossPool                  = ['combat', 'elite', 'shop', 'rest', 'event'];
   const picked                  = [];
 
@@ -307,13 +573,18 @@ export function generateRouteOptions(nextStage        , rng               = Math
     picked.push(pool[idx]);
   }
 
-  // Shuffle order
   for (let i = picked.length - 1; i > 0; i -= 1) {
     const j = Math.floor(rng() * (i + 1));
     [picked[i], picked[j]] = [picked[j], picked[i]];
   }
 
-  return picked.map((type, idx) => makeRoute(type, idx));
+  return picked.map((type, idx) => ({
+    id: `route_${nextStage}_${idx}_${type}`,
+    type,
+    titleKey: `route.${type}.title`,
+    descKey: `route.${type}.desc`,
+    stageModifierId: type === 'elite' ? rollStageModifier('elite', rng).id : undefined,
+  }));
 }
 
 export function selectRouteOption(
@@ -348,11 +619,11 @@ export function selectRouteOption(
 
   switch (chosen.type) {
     case 'combat':
-      return startCombat(baseRun, nextStage, false, false, rng);
+      return startCombat(baseRun, nextStage, false, false, rng, null);
     case 'elite':
-      return startCombat(baseRun, nextStage, true, false, rng);
+      return startCombat(baseRun, nextStage, true, false, rng, chosen.stageModifierId);
     case 'boss':
-      return startCombat(baseRun, nextStage, false, true, rng);
+      return startCombat(baseRun, nextStage, false, true, rng, chosen.stageModifierId);
     case 'shop':
       return openShopState(baseRun, rng);
     case 'rest':

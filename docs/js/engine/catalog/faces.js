@@ -108,21 +108,24 @@ export const FACE_TEMPLATES                 = [
     tier: 1,
     nameKey: 'face.bulwark.name',
     descKey: 'face.bulwark.desc',
-    build: (id, rng) => ({
-      id,
-      templateId: 'bulwark',
-      isStarter: false,
-      tier: 1,
-      nameKey: 'face.bulwark.name',
-      descKey: 'face.bulwark.desc',
-      ranks: [pickRandom([2, 3, 4, 5]         , rng)],
-      suits: [pickRandom(ALL_SUITS, rng)],
-      rankKind: 'single',
-      suitKind: 'single',
-      effect: 'shield',
-      effectValue: 5,
-      badgeText: '+5🛡',
-    }),
+    build: (id, rng) => {
+      const rank = pickRandom([2, 3]         , rng);
+      return {
+        id,
+        templateId: 'bulwark',
+        isStarter: false,
+        isShieldPips: true,
+        tier: 1,
+        nameKey: 'face.bulwark.name',
+        descKey: 'face.bulwark.desc',
+        ranks: [rank],
+        suits: [pickRandom(ALL_SUITS, rng)],
+        rankKind: 'single',
+        suitKind: 'single',
+        effect: 'none',
+        badgeText: `+${rank}🛡`,
+      };
+    },
   },
   {
     templateId: 'greed_coin',
@@ -147,6 +150,60 @@ export const FACE_TEMPLATES                 = [
   },
 
   // === TIER 2 ===
+  {
+    templateId: 'heavy_shield',
+    tier: 2,
+    nameKey: 'face.heavy_shield.name',
+    descKey: 'face.heavy_shield.desc',
+    build: (id, rng) => {
+      const rank = pickRandom([4, 5]         , rng);
+      return {
+        id,
+        templateId: 'heavy_shield',
+        isStarter: false,
+        isShieldPips: true,
+        tier: 2,
+        nameKey: 'face.heavy_shield.name',
+        descKey: 'face.heavy_shield.desc',
+        ranks: [rank],
+        suits: [pickRandom(ALL_SUITS, rng)],
+        rankKind: 'single',
+        suitKind: 'single',
+        effect: 'none',
+        badgeText: `+${rank}🛡`,
+      };
+    },
+  },
+  {
+    templateId: 'dual_shield',
+    tier: 2,
+    nameKey: 'face.dual_shield.name',
+    descKey: 'face.dual_shield.desc',
+    build: (id, rng) => {
+      const pairs                           = [
+        [2, 4],
+        [3, 5],
+        [2, 5],
+        [3, 6],
+      ];
+      const pair = pickRandom(pairs, rng);
+      return {
+        id,
+        templateId: 'dual_shield',
+        isStarter: false,
+        isShieldPips: true,
+        tier: 2,
+        nameKey: 'face.dual_shield.name',
+        descKey: 'face.dual_shield.desc',
+        ranks: [...pair],
+        suits: [pickRandom(ALL_SUITS, rng)],
+        rankKind: 'dual',
+        suitKind: 'single',
+        effect: 'none',
+        badgeText: `+${pair[1]}🛡`,
+      };
+    },
+  },
   {
     templateId: 'odd_spirit',
     tier: 2,
@@ -428,6 +485,30 @@ export const FACE_TEMPLATES                 = [
       badgeText: '×1.35',
     }),
   },
+  {
+    templateId: 'aegis_shield',
+    tier: 3,
+    nameKey: 'face.aegis_shield.name',
+    descKey: 'face.aegis_shield.desc',
+    drawbackKey: 'face.aegis_shield.drawback',
+    build: (id, rng) => ({
+      id,
+      templateId: 'aegis_shield',
+      isStarter: false,
+      isShieldPips: true,
+      tier: 3,
+      nameKey: 'face.aegis_shield.name',
+      descKey: 'face.aegis_shield.desc',
+      drawbackKey: 'face.aegis_shield.drawback',
+      ranks: [6],
+      suits: [pickRandom(ALL_SUITS, rng)],
+      rankKind: 'single',
+      suitKind: 'single',
+      effect: 'none',
+      drawback: { flatDamagePenalty: 2 },
+      badgeText: '+6🛡',
+    }),
+  },
 
   // === TIER 4 ===
   {
@@ -494,8 +575,9 @@ export function generateFaceRewardChoices(
   act           ,
   source              ,
   rng               = Math.random,
+  count = 3,
 )            {
-  const templates = pickWeightedByTier(FACE_TEMPLATES, act, source, 3, rng);
+  const templates = pickWeightedByTier(FACE_TEMPLATES, act, source, count, rng);
   return templates.map((tmpl) => {
     faceUidCounter += 1;
     return tmpl.build(`reward_face_${faceUidCounter}_${Math.floor(rng() * 1e6)}`, rng);

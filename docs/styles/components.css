@@ -367,27 +367,54 @@
 .enemy-card {
   position: relative;
   width: 20em;
-  padding: 0.55em 0.75em;
+  padding: 0.15em 0.45em;
   border-radius: 10px;
-  background: linear-gradient(175deg, rgba(44, 27, 17, 0.94), rgba(24, 15, 10, 0.97));
-  border: 2px solid var(--brass-dark);
+  background: transparent;
+  border: none;
+  box-shadow: none;
   display: flex;
   flex-direction: column;
-  gap: 0.28em;
+  gap: 0.22em;
   cursor: pointer;
-  transition: transform 0.14s ease, border-color 0.14s ease, opacity 0.2s ease;
+  transition: transform 0.14s ease, opacity 0.2s ease, filter 0.14s ease;
+}
+
+.enemy-target-arrow {
+  align-self: center;
+  height: 1.08em;
+  line-height: 1;
+  font-size: 1.08em;
+  font-weight: 900;
+  color: #fde047;
+  text-shadow: 0 2px 6px #000, 0 0 10px rgba(250, 204, 21, 0.75);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
 }
 
 .enemy-card.targeted {
-  border-color: var(--brass-bright);
   transform: translateY(-2px);
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.58);
+}
+
+.enemy-card.targeted .enemy-target-arrow {
+  opacity: 1;
+  visibility: visible;
+  animation: enemy-arrow-bounce 1.1s ease-in-out infinite;
+}
+
+.enemy-card.targeted .enemy-artwork-svg {
+  filter: drop-shadow(0 0 12px rgba(253, 224, 71, 0.55)) drop-shadow(0 6px 10px rgba(0, 0, 0, 0.65));
+}
+
+@keyframes enemy-arrow-bounce {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(3px); }
 }
 
 .enemy-card.dead {
-  opacity: 0.3;
+  opacity: 0.28;
   pointer-events: none;
-  filter: grayscale(0.8);
+  filter: grayscale(0.85);
 }
 
 .enemy-header {
@@ -395,12 +422,16 @@
   align-items: center;
   justify-content: space-between;
   gap: 0.3em;
+  padding: 0.14em 0.48em;
+  border-radius: 999px;
+  background: rgba(16, 10, 7, 0.68);
+  border: 1px solid rgba(199, 147, 59, 0.3);
 }
 
 .enemy-name {
   font-family: var(--font-serif);
   font-weight: 800;
-  font-size: 1.04em;
+  font-size: 1.02em;
   color: var(--parchment-light);
   white-space: nowrap;
   overflow: hidden;
@@ -418,6 +449,7 @@
 .enemy-artwork-svg {
   height: 100%;
   width: auto;
+  filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.62));
   animation: enemy-breathe 3.2s ease-in-out infinite;
 }
 
@@ -438,7 +470,8 @@
   height: 1.2em;
   border-radius: 999px;
   background: rgba(12, 7, 4, 0.88);
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);
   overflow: hidden;
 }
 
@@ -473,8 +506,8 @@
   gap: 0.2em;
   padding: 0.14em 0.48em;
   border-radius: 5px;
-  background: rgba(180, 35, 24, 0.28);
-  border: 1px solid rgba(248, 113, 113, 0.45);
+  background: rgba(130, 22, 16, 0.72);
+  border: 1px solid rgba(248, 113, 113, 0.55);
   color: #fecaca;
   font-weight: 700;
   white-space: nowrap;
@@ -485,7 +518,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 0.5em;
+  gap: 0.45em;
   padding: 0.2em 0.65em;
   border-radius: 8px;
   background: linear-gradient(90deg, rgba(24, 14, 9, 0.72), rgba(44, 26, 16, 0.92), rgba(24, 14, 9, 0.72));
@@ -509,7 +542,7 @@
 
 .player-hp-track {
   position: relative;
-  width: clamp(11em, 28vw, 21em);
+  width: clamp(10em, 26vw, 20em);
   height: 1.32em;
   border-radius: 999px;
   background: rgba(15, 8, 5, 0.92);
@@ -552,6 +585,21 @@
   white-space: nowrap;
 }
 
+.stage-mod-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2em;
+  padding: 0.14em 0.5em;
+  border-radius: 999px;
+  background: rgba(127, 29, 29, 0.88);
+  border: 1px solid #fca5a5;
+  color: #fee2e2;
+  font-size: 0.74em;
+  font-weight: 800;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
 .combo-pill {
   display: inline-flex;
   align-items: center;
@@ -561,13 +609,28 @@
   background: linear-gradient(135deg, rgba(217, 119, 6, 0.88), rgba(180, 35, 24, 0.88));
   border: 1px solid #fde68a;
   color: #fffbeb;
-  font-size: 0.76em;
+  font-size: 0.75em;
   font-weight: 800;
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
-.combo-pill.active-combo {
-  font-size: 0.74em;
+.elem-combo-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2em;
+  padding: 0.14em 0.52em;
+  border-radius: 999px;
+  font-size: 0.75em;
+  font-weight: 800;
+  white-space: nowrap;
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  flex-shrink: 0;
+}
+
+.combo-pill.active-combo,
+.elem-combo-pill.active-combo {
+  font-size: 0.73em;
   box-shadow: 0 0 8px rgba(245, 158, 11, 0.45);
 }
 
@@ -578,27 +641,31 @@
   white-space: nowrap;
 }
 
-/* Even Larger Vertical Enemy Card & Compact Tray on Mobile Landscape */
+/* Larger Borderless Enemy & Compact Tray on Mobile Landscape */
 @media (max-height: 540px), (pointer: coarse) and (max-width: 1020px) {
   .enemy-card {
     width: clamp(13.2em, 30vw, 18.5em);
-    padding: 0.32em 0.5em;
-    gap: 0.16em;
+    padding: 0.1em 0.3em;
+    gap: 0.12em;
+  }
+  .enemy-target-arrow {
+    height: 0.95em;
+    font-size: 0.95em;
   }
   .enemy-name {
-    font-size: 0.92em;
+    font-size: 0.9em;
   }
   .enemy-art-wrap {
-    height: 7em;
+    height: 6.8em;
   }
   .enemy-hp-track {
     height: 1.06em;
   }
   .enemy-hp-text {
-    font-size: 0.76em;
+    font-size: 0.75em;
   }
   .enemy-footer {
-    font-size: 0.74em;
+    font-size: 0.72em;
   }
 }
 
@@ -858,19 +925,46 @@
   max-width: 64em;
 }
 
+.choice-cards-row.four-cards {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.5em;
+  max-width: 72em;
+}
+
 .choice-cards-row.single-card {
   grid-template-columns: minmax(0, 22em);
   justify-content: center;
 }
 
 .choice-card {
-  padding: 0.7em 0.85em;
+  padding: 0.65em 0.75em;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 0.5em;
+  gap: 0.45em;
   text-align: left;
   transition: transform 0.14s ease, box-shadow 0.14s ease;
+}
+
+.choice-card.picked {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 3px rgba(242, 203, 111, 0.75), 0 8px 20px rgba(0, 0, 0, 0.45);
+  transform: translateY(-2px);
+}
+
+.boss-replace-strip {
+  width: min(64em, 98%);
+  padding: 0.75em 0.9em;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6em;
+  text-align: center;
+}
+
+.boss-replace-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.55em;
 }
 
 .choice-card:hover {
@@ -1219,6 +1313,17 @@
   animation: vfx-ring-burst 0.55s ease-out forwards;
 }
 
+.vfx-enemy-dr {
+  position: absolute;
+  width: 8em;
+  height: 8em;
+  border-radius: 50%;
+  transform: translate(-50%, -50%) scale(0.4);
+  border: 4px solid #a78bfa;
+  background: radial-gradient(circle, rgba(139, 92, 246, 0.38), rgba(139, 92, 246, 0));
+  animation: vfx-ring-burst 0.55s ease-out forwards;
+}
+
 .vfx-enemy-buff {
   position: absolute;
   width: 8em;
@@ -1269,13 +1374,13 @@
   animation: vfx-dmg-rise 0.68s ease-out forwards;
 }
 
-/* === ACT BRANCHING ROAD MAP === */
+/* === ACT BRANCHING 10-STAGE ROAD MAP === */
 .roadmap-screen {
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 0.42em;
+  gap: 0.4em;
   padding: 0.25em 0.5em;
   overflow: hidden;
 }
@@ -1284,7 +1389,7 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0.18em;
+  gap: 0.16em;
   flex-shrink: 0;
   text-align: center;
 }
@@ -1322,13 +1427,13 @@
 
 .roadmap-title {
   font-family: var(--font-serif);
-  font-size: 1.32em;
+  font-size: 1.28em;
   color: var(--brass-bright);
   text-shadow: 0 2px 8px rgba(0, 0, 0, 0.65);
 }
 
 .roadmap-hint {
-  font-size: 0.76em;
+  font-size: 0.74em;
   color: #e4cfa9;
 }
 
@@ -1337,31 +1442,48 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  padding: 0.42em 0.55em;
+  padding: 0.4em 0.5em;
   overflow: hidden;
+}
+
+.roadmap-scroll-wrap {
+  flex: 1;
+  min-height: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: 0.25em;
+}
+
+.roadmap-track {
+  width: max(100%, 76em);
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
 
 .roadmap-stage-headers {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 0.45em;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: 0.42em;
   margin-bottom: 0.25em;
   flex-shrink: 0;
 }
 
 .roadmap-stage-hd {
   text-align: center;
-  font-size: 0.74em;
+  font-size: 0.72em;
   font-weight: 800;
   color: #c8b08a;
-  padding: 0.14em 0.3em;
+  padding: 0.14em 0.25em;
   border-radius: 999px;
   background: rgba(15, 9, 5, 0.65);
   border: 1px solid rgba(199, 147, 59, 0.25);
 }
 
 .roadmap-stage-hd.next-stage {
-  background: rgba(217, 119, 6, 0.35);
+  background: rgba(217, 119, 6, 0.38);
   border-color: var(--brass-bright);
   color: #fef08a;
 }
@@ -1414,8 +1536,8 @@
   z-index: 2;
   height: 100%;
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 0.45em;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: 0.42em;
 }
 
 .roadmap-col {
@@ -1432,7 +1554,7 @@
   align-items: center;
   justify-content: center;
   gap: 0.14em;
-  padding: 0.38em 0.35em;
+  padding: 0.34em 0.3em;
   border-radius: 8px;
   text-align: center;
   min-width: 0;
@@ -1442,28 +1564,42 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 0.25em;
+  gap: 0.2em;
   max-width: 100%;
 }
 
 .roadmap-node-icon {
-  font-size: 1.05em;
+  font-size: 1.02em;
   flex-shrink: 0;
 }
 
 .roadmap-node-title {
   font-family: var(--font-serif);
-  font-size: 0.78em;
+  font-size: 0.74em;
   font-weight: 800;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
+.roadmap-mod-tag {
+  font-size: 0.6em;
+  font-weight: 800;
+  padding: 0.08em 0.35em;
+  border-radius: 999px;
+  background: rgba(127, 29, 29, 0.85);
+  color: #fecaca;
+  border: 1px solid rgba(252, 165, 165, 0.55);
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .roadmap-node-desc {
-  font-size: 0.66em;
-  line-height: 1.25;
-  opacity: 0.88;
+  font-size: 0.62em;
+  line-height: 1.22;
+  opacity: 0.9;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -1471,7 +1607,7 @@
 }
 
 .roadmap-node-tag {
-  font-size: 0.65em;
+  font-size: 0.62em;
   font-weight: 700;
   opacity: 0.85;
 }
@@ -1523,9 +1659,13 @@
   .roadmap-screen { gap: 0.24em; padding: 0.15em 0.3em; }
   .roadmap-title { font-size: 1.05em; }
   .roadmap-hint { display: none; }
-  .roadmap-board { padding: 0.25em 0.35em; }
-  .roadmap-node { padding: 0.22em 0.25em; }
+  .roadmap-board { padding: 0.22em 0.32em; }
+  .roadmap-track { width: max(100%, 66em); }
+  .roadmap-node { padding: 0.2em 0.22em; }
   .roadmap-node-desc { display: none; }
+  .choice-cards-row.four-cards { gap: 0.35em; }
+  .choice-cards-row.four-cards .choice-card { padding: 0.45em 0.5em; gap: 0.28em; }
 }
+
 
 

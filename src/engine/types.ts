@@ -4,6 +4,35 @@ export type EnemyElement = 'fire' | 'water' | 'wood' | 'undead';
 export type RankValue = 1 | 2 | 3 | 4 | 5 | 6;
 export type Tier = 1 | 2 | 3 | 4;
 
+export type StageModifierDifficulty = 'elite' | 'boss';
+export type StageModifierId =
+  | 'elite_blunt_blade'
+  | 'elite_iron_vanguard'
+  | 'elite_blood_reroll'
+  | 'elite_weakening_mist'
+  | 'elite_dull_color'
+  | 'boss_four_dice_shackle'
+  | 'boss_abyssal_pressure'
+  | 'boss_fate_lock'
+  | 'boss_blood_toll'
+  | 'boss_shatter_aura';
+
+export interface StageModifier {
+  id: StageModifierId;
+  difficulty: StageModifierDifficulty;
+  nameKey: string;
+  descKey: string;
+  baseDamageDelta?: number;
+  enemyStartShieldByAct?: [number, number, number];
+  rerollSelfDamage?: number;
+  startPlayerWeakTurns?: number;
+  nonElementalMult?: number;
+  maxPlayDice?: number;
+  rerollDisabled?: boolean;
+  playHandSelfDamage?: number;
+  shieldGainMult?: number;
+}
+
 export type PokerHandType =
   | 'high_card'
   | 'one_pair'
@@ -44,6 +73,7 @@ export interface DieFace {
   id: string;
   templateId: string;
   isStarter: boolean;
+  isShieldPips?: boolean;
   tier: Tier | 0;
   nameKey: string;
   descKey: string;
@@ -139,8 +169,8 @@ export type EnemyIntentType =
   | 'attack'
   | 'multi_attack'
   | 'shield'
+  | 'damage_reduction'
   | 'buff_attack'
-  | 'debuff_weak'
   | 'summon_totem';
 
 export interface EnemyIntent {
@@ -148,6 +178,7 @@ export interface EnemyIntent {
   value: number;
   hits?: number;
   shieldValue?: number;
+  damageReductionPct?: number;
 }
 
 export interface EnemyActionEvent {
@@ -158,7 +189,7 @@ export interface EnemyActionEvent {
   hits: number;
   shieldGained: number;
   buffValue: number;
-  appliedWeak: boolean;
+  damageReductionApplied?: boolean;
   summoned: boolean;
 }
 
@@ -173,6 +204,8 @@ export interface EnemyState {
   hp: number;
   shield: number;
   attackBonus: number;
+  damageReductionTurns: number;
+  damageReductionPct: number;
   vulnerableTurns: number;
   weakTurns: number;
   stunned: boolean;
@@ -205,6 +238,9 @@ export interface HandEvaluation {
   totalMult: number;
   comboStreakApplied: number;
   comboMult: number;
+  elemComboStreakApplied: number;
+  elemComboMult: number;
+  elemComboElement: ElementType | null;
   flatFaceDamage: number;
   shieldDamageBonus: number;
   resonanceBonus: number;
@@ -255,6 +291,7 @@ export interface CombatState {
   stage: number;
   isElite: boolean;
   isBoss: boolean;
+  stageModifierId: StageModifierId | null;
   turn: number;
   enemies: EnemyState[];
   rolls: CombatDieRoll[];
@@ -263,6 +300,8 @@ export interface CombatState {
   lastPlayedIndices: number[];
   lastComboHandType: PokerHandType | null;
   comboStreak: number;
+  lastComboElements: ElementType[];
+  elemComboStreak: number;
   playerWeakTurns: number;
   handPlayedThisTurn: boolean;
   activeTurnInfusedElements: ElementType[];
@@ -289,6 +328,7 @@ export interface RouteOption {
   type: RouteNodeType;
   titleKey: string;
   descKey: string;
+  stageModifierId?: StageModifierId;
 }
 
 export interface ActMapNode {
@@ -299,6 +339,7 @@ export interface ActMapNode {
   titleKey: string;
   descKey: string;
   nextIds: string[];
+  stageModifierId?: StageModifierId;
 }
 
 export interface ActMap {
@@ -347,6 +388,7 @@ export type GamePhase =
   | 'title'
   | 'combat'
   | 'face_reward'
+  | 'equip_reward'
   | 'customize'
   | 'route_select'
   | 'shop'
@@ -368,7 +410,7 @@ export interface RunState {
   version: number;
   seed: number;
   phase: GamePhase;
-  stage: number; // 1..15+
+  stage: number; // 1..30+
   act: 1 | 2 | 3;
   isEndless: boolean;
   maxHp: number;
@@ -382,6 +424,10 @@ export interface RunState {
   scalingBonuses: Partial<Record<PokerHandType, number>>;
   combat: CombatState | null;
   faceRewards: DieFace[];
+  faceRewardPickCount: number;
+  faceRewardPickedIds: string[];
+  equipRewards: EquipmentItem[];
+  pendingBossEquipId: string | null;
   customizeDraft: CustomizeDraft | null;
   routeOptions: RouteOption[];
   actMap: ActMap | null;

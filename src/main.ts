@@ -3,6 +3,7 @@ import { CONSUMABLE_CATALOG } from './engine/catalog/consumables';
 import { getEquipmentById } from './engine/catalog/equipment';
 import {
   getAllCombatDice,
+  getMaxPlayableDice,
   rerollDice,
   resolveEnemyTurnStep,
   resolvePlayerAttackStep,
@@ -21,6 +22,8 @@ import {
   advanceAfterNonCombatNode,
   buyShopConsumable,
   buyShopEquipment,
+  cancelPendingBossEquip,
+  claimBossEquipmentReward,
   clearSavedRun,
   createNewRun,
   enterEndlessMode,
@@ -30,9 +33,11 @@ import {
   rerollShop,
   resolveEventChoice,
   saveRunToStorage,
+  selectPendingBossEquip,
   selectRouteOption,
   sellConsumable,
   sellEquipment,
+  skipBossEquipmentForGold,
   useRestOption,
   type RestOptionId,
 } from './engine/runState';
@@ -55,6 +60,7 @@ import {
   renderDieHoldPopoverHtml,
   renderDiscardConfirmModalHtml,
   renderEquipModalHtml,
+  renderEquipRewardHtml,
   renderEventHtml,
   renderFaceRewardHtml,
   renderHelpModalHtml,
@@ -430,7 +436,13 @@ class GameApp {
       const allDice = getAllCombatDice(run);
       this.combatCtrl?.update(allDice, run.combat.rolls, run.combat.selectedDiceIndices, this.rollVersion);
     } else if (run.phase === 'face_reward') {
-      this.stageBody.innerHTML = renderFaceRewardHtml(run.faceRewards);
+      this.stageBody.innerHTML = renderFaceRewardHtml(
+        run.faceRewards,
+        run.faceRewardPickCount,
+        run.faceRewardPickedIds,
+      );
+    } else if (run.phase === 'equip_reward') {
+      this.stageBody.innerHTML = renderEquipRewardHtml(run);
     } else if (run.phase === 'customize' && run.customizeDraft) {
       const { tabsHtml, rightHtml, hintText } = updateCustomizePanelsHtml(run.customizeDraft);
       document.getElementById('custom-dice-tabs')!.innerHTML = tabsHtml;
@@ -446,6 +458,11 @@ class GameApp {
       );
     } else if (run.phase === 'route_select') {
       this.stageBody.innerHTML = renderRouteSelectHtml(run);
+      const scrollWrap = document.getElementById('roadmap-scroll-wrap');
+      const nextHd = scrollWrap?.querySelector('.roadmap-stage-hd.next-stage') as HTMLElement | null;
+      if (scrollWrap && nextHd) {
+        scrollWrap.scrollLeft = Math.max(0, nextHd.offsetLeft - scrollWrap.clientWidth * 0.32);
+      }
     } else if (run.phase === 'shop' && run.shop) {
       this.stageBody.innerHTML = renderShopHtml(run);
     } else if (run.phase === 'rest') {
@@ -640,9 +657,10 @@ class GameApp {
       }
 
       if (action === 'play-hand' && this.run.combat && !this.isCombatTransitioning()) {
+        const maxPlay = getMaxPlayableDice(this.run);
         if (
           this.run.combat.selectedDiceIndices.length < 1 ||
-          this.run.combat.selectedDiceIndices.length > 5
+          this.run.combat.selectedDiceIndices.length > maxPlay
         ) {
           return;
         }
@@ -772,6 +790,17 @@ class GameApp {
         return;
       }
 
+      if (action === 'cancel-boss-replace') {
+        this.setRun(cancelPendingBossEquip(this.run));
+        return;
+      }
+
+      if (action === 'skip-boss-equip') {
+        soundEngine.coinClink();
+        this.setRun(skipBossEquipmentForGold(this.run));
+        return;
+      }
+
       if (action === 'enter-endless') {
         this.setRun(enterEndlessMode(this.run));
         return;
@@ -880,11 +909,31 @@ class GameApp {
       return;
     }
 
-    // 5. Face Reward
+    // 5. Face Reward & Boss Equipment Reward
     const rewardEl = target.closest('[data-reward-face-id]') as HTMLElement | null;
     if (rewardEl) {
       soundEngine.socketInstall();
       this.setRun(pickFaceReward(this.run, rewardEl.dataset.rewardFaceId!));
+      return;
+    }
+
+    const bossEquipEl = target.closest('[data-boss-equip-id]') as HTMLElement | null;
+    if (bossEquipEl) {
+      soundEngine.socketInstall();
+      this.setRun(selectPendingBossEquip(this.run, bossEquipEl.dataset.bossEquipId!));
+      return;
+    }
+
+    const replaceEquipEl = target.closest('[data-replace-equip-id]') as HTMLElement | null;
+    if (replaceEquipEl && this.run.pendingBossEquipId) {
+      soundEngine.socketInstall();
+      this.setRun(
+        claimBossEquipmentReward(
+          this.run,
+          this.run.pendingBossEquipId,
+          replaceEquipEl.dataset.replaceEquipId!,
+        ),
+      );
       return;
     }
 

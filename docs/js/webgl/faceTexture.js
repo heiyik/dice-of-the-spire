@@ -56,6 +56,7 @@ export function getFaceSignature(face         , isVirtual = false)         {
   return [
     face.templateId,
     face.isStarter ? 'S' : 'F',
+    face.isShieldPips ? 'SH' : 'NM',
     face.tier,
     face.ranks.join(','),
     face.suits.join(','),
@@ -66,6 +67,67 @@ export function getFaceSignature(face         , isVirtual = false)         {
     face.drawback ? 'D' : 'N',
     isVirtual ? 'V' : 'R',
   ].join('|');
+}
+
+function drawShieldShape(ctx                          , x        , y        , r        ) {
+  ctx.beginPath();
+  ctx.moveTo(x, y - r * 1.05);
+  ctx.bezierCurveTo(x + r * 0.55, y - r * 1.05, x + r * 1.0, y - r * 0.85, x + r * 1.0, y - r * 0.35);
+  ctx.bezierCurveTo(x + r * 1.0, y + r * 0.45, x + r * 0.48, y + r * 0.92, x, y + r * 1.15);
+  ctx.bezierCurveTo(x - r * 0.48, y + r * 0.92, x - r * 1.0, y + r * 0.45, x - r * 1.0, y - r * 0.35);
+  ctx.bezierCurveTo(x - r * 1.0, y - r * 0.85, x - r * 0.55, y - r * 1.05, x, y - r * 1.05);
+  ctx.closePath();
+}
+
+function drawShieldPip(
+  ctx                          ,
+  x        ,
+  y        ,
+  radius        ,
+  suit           ,
+  isDualSplit = false,
+  secondSuit            ,
+) {
+  const r = radius * 1.14;
+  ctx.save();
+  drawShieldShape(ctx, x, y + 2, r + 2.5);
+  ctx.fillStyle = 'rgba(16, 10, 6, 0.5)';
+  ctx.fill();
+
+  const pal = SUIT_HEX[suit];
+  drawShieldShape(ctx, x, y, r);
+  ctx.save();
+  ctx.clip();
+  if (isDualSplit && secondSuit) {
+    const pal2 = SUIT_HEX[secondSuit];
+    ctx.fillStyle = pal.main;
+    ctx.fillRect(x - r - 2, y - r * 1.2, r + 2, r * 2.5);
+    ctx.fillStyle = pal2.main;
+    ctx.fillRect(x, y - r * 1.2, r + 2, r * 2.5);
+  } else {
+    const grad = ctx.createRadialGradient(x - r * 0.28, y - r * 0.35, 1, x, y, r * 1.2);
+    grad.addColorStop(0, pal.highlight);
+    grad.addColorStop(0.55, pal.main);
+    grad.addColorStop(1, pal.dark);
+    ctx.fillStyle = grad;
+    ctx.fillRect(x - r - 2, y - r * 1.2, r * 2 + 4, r * 2.5);
+  }
+  ctx.restore();
+
+  drawShieldShape(ctx, x, y, r);
+  ctx.strokeStyle = '#f8e6b4';
+  ctx.lineWidth = 2.4;
+  ctx.stroke();
+
+  // Inner metallic boss / highlight ridge
+  ctx.beginPath();
+  ctx.moveTo(x - r * 0.42, y - r * 0.48);
+  ctx.lineTo(x + r * 0.32, y - r * 0.48);
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.68)';
+  ctx.lineWidth = Math.max(1.5, r * 0.14);
+  ctx.lineCap = 'round';
+  ctx.stroke();
+  ctx.restore();
 }
 
 function drawGemPip(
@@ -244,10 +306,14 @@ export function drawFaceCanvas(face         , isVirtual = false, size = 256)    
     const rank = face.ranks[0];
     const coords = PIP_LAYOUTS[rank];
     const pipRadius = rank === 1 ? 29 : rank <= 3 ? 21 : 18;
-    const yShift = face.effect !== 'none' ? -14 : 0;
+    const yShift = face.effect !== 'none' || face.badgeText ? -14 : 0;
 
     for (const [nx, ny] of coords) {
-      drawGemPip(ctx, nx * S, ny * S + yShift, pipRadius, primarySuit, face.suits.length === 2, secondSuit);
+      if (face.isShieldPips) {
+        drawShieldPip(ctx, nx * S, ny * S + yShift, pipRadius, primarySuit, face.suits.length === 2, secondSuit);
+      } else {
+        drawGemPip(ctx, nx * S, ny * S + yShift, pipRadius, primarySuit, face.suits.length === 2, secondSuit);
+      }
     }
 
     if (face.suits.length === 4) {
@@ -262,8 +328,12 @@ export function drawFaceCanvas(face         , isVirtual = false, size = 256)    
   } else {
     const suitPal = SUIT_HEX[primarySuit];
     ctx.save();
-    ctx.beginPath();
-    ctx.arc(128, 118, 62, 0, Math.PI * 2);
+    if (face.isShieldPips) {
+      drawShieldShape(ctx, 128, 114, 60);
+    } else {
+      ctx.beginPath();
+      ctx.arc(128, 118, 62, 0, Math.PI * 2);
+    }
     const crestGrad = ctx.createRadialGradient(115, 102, 8, 128, 118, 62);
     if (face.suits.length === 4) {
       crestGrad.addColorStop(0, '#fff3bf');
@@ -288,7 +358,7 @@ export function drawFaceCanvas(face         , isVirtual = false, size = 256)    
 
     if (face.rankKind === 'dual') {
       ctx.font = '900 44px Georgia, serif';
-      ctx.fillText(`${face.ranks[0]}/${face.ranks[1]}`, 128, 120);
+      ctx.fillText(`${face.ranks[0]}/${face.ranks[1]}`, 128, 118);
     } else if (face.rankKind === 'odd') {
       ctx.font = '900 32px Georgia, serif';
       ctx.fillText('1·3·5', 128, 112);

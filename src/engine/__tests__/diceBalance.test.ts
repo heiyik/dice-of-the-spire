@@ -11,9 +11,10 @@ import {
   quatRotateVec3,
 } from '../../webgl/math3d';
 
-test('6 starting dice have 36 starter faces split exactly 9 each across 4 gemstone colors', () => {
-  const dice = createStartingDice();
-  assert.equal(dice.length, 6);
+test('6 starting dice have 36 starter faces split 2 ruby / 2 sapphire / 2 emerald / 0 topaz per die with rank-1 shield pips', () => {
+  const diceA = createStartingDice(() => 0.1);
+  const diceB = createStartingDice(() => 0.9);
+  assert.equal(diceA.length, 6);
 
   const globalSuitCounts: Record<SuitColor, number> = {
     ruby: 0,
@@ -22,27 +23,36 @@ test('6 starting dice have 36 starter faces split exactly 9 each across 4 gemsto
     topaz: 0,
   };
 
-  for (const die of dice) {
+  for (const die of diceA) {
     assert.equal(die.faces.length, 6);
     const ranks = die.faces.map((f) => f.ranks[0]).sort((a, b) => a - b);
     assert.deepEqual(ranks, [1, 2, 3, 4, 5, 6]);
 
-    const localSuits = new Set<SuitColor>();
+    const localSuits: Record<SuitColor, number> = { ruby: 0, sapphire: 0, emerald: 0, topaz: 0 };
     for (const face of die.faces) {
       assert.equal(face.isStarter, true);
       assert.equal(face.suits.length, 1);
-      localSuits.add(face.suits[0]);
+      localSuits[face.suits[0]] += 1;
       globalSuitCounts[face.suits[0]] += 1;
+      if (face.ranks[0] === 1) {
+        assert.equal(face.isShieldPips, true);
+      } else {
+        assert.ok(!face.isShieldPips);
+      }
     }
-    assert.equal(localSuits.size, 4);
+    assert.deepEqual(localSuits, { ruby: 2, sapphire: 2, emerald: 2, topaz: 0 });
   }
 
   assert.deepEqual(globalSuitCounts, {
-    ruby: 9,
-    sapphire: 9,
-    emerald: 9,
-    topaz: 9,
+    ruby: 12,
+    sapphire: 12,
+    emerald: 12,
+    topaz: 0,
   });
+
+  const suitsA = diceA.flatMap((d) => d.faces.map((f) => f.suits[0])).join(',');
+  const suitsB = diceB.flatMap((d) => d.faces.map((f) => f.suits[0])).join(',');
+  assert.notEqual(suitsA, suitsB);
 });
 
 test('WebGL quaternions orient every face to +Y/+Z and ray-die intersection identifies all 6 faces', () => {

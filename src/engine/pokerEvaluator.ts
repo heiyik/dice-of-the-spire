@@ -2,7 +2,9 @@ import {
   ALL_SUITS,
   BASE_COUNTER_MULT,
   COMBO_STEP_BY_HAND,
+  ELEMENT_COMBO_STEP,
   ELEMENT_COUNTERS,
+  LIGHT_COUNTER_MULT,
   POKER_HAND_ORDER,
   POKER_HANDS,
   SUIT_TO_ELEMENT,
@@ -16,6 +18,7 @@ import type {
   HandEvaluationResult,
   PokerHandType,
   RankValue,
+  StageModifier,
   SuitColor,
   TargetDamagePreview,
 } from './types';
@@ -32,6 +35,9 @@ export interface EvalContext {
   selectedEnemyId: string | null;
   lastComboHandType?: PokerHandType | null;
   comboStreak?: number;
+  lastComboElements?: ElementType[];
+  elemComboStreak?: number;
+  stageModifier?: StageModifier | null;
 }
 
 /**
@@ -158,7 +164,7 @@ function buildEvaluationForHand(
   const hasAbyssFace = faces.some((f) => f.effect === 'abyss_aoe');
   const isAoe = def.isAoe || hasAoeFace || hasAbyssFace;
 
-  // Compute AOE face base penalty & bonus
+  // Compute AOE face base penalty & bonus + Shield pips across ALL played dice
   let baseAoePenalty = 0;
   let flatFaceDamage = 0;
   let faceMult = 1;
@@ -166,13 +172,19 @@ function buildEvaluationForHand(
   let faceHealGain = 0;
   let faceGoldGain = 0;
   let faceVulnTurns = 0;
-  let selfDamage = 0;
+  let selfDamage = ctx.stageModifier?.playHandSelfDamage ?? 0;
   let nextTurnRerollPenalty = 0;
   let blockHandShield = false;
   let shieldDrawbackDelta = 0;
   let clearAllShield = false;
 
   for (const f of faces) {
+    if (f.isShieldPips) {
+      faceShieldGain += Math.max(...f.ranks);
+    } else if (f.effect === 'shield') {
+      faceShieldGain += f.effectValue ?? 0;
+    }
+
     if (f.effect === 'flat_damage') {
       flatFaceDamage += f.effectValue ?? 0;
     } else if (f.effect === 'mult_damage' || f.effect === 'abyss_aoe') {
@@ -181,8 +193,6 @@ function buildEvaluationForHand(
       if (def.isAoe) {
         flatFaceDamage += f.effectValue ?? 4;
       }
-    } else if (f.effect === 'shield') {
-      faceShieldGain += f.effectValue ?? 0;
     } else if (f.effect === 'heal') {
       faceHealGain += f.effectValue ?? 0;
     } else if (f.effect === 'gold') {
@@ -205,7 +215,7 @@ function buildEvaluationForHand(
     }
   }
 
-  const effectiveBase = Math.max(1, rawBase - baseAoePenalty);
+  const effectiveBase = Math.max(1, rawBase - baseAoePenalty + (ctx.stageModifier?.baseDamageDelta ?? 0));
 
   // Equipment aggregation
   let equipHandMult = 1;
@@ -279,15 +289,38 @@ function buildEvaluationForHand(
     }
   }
 
+  // Skill combo multiplier (same handType)
   const isConsecutiveCombo = ctx.lastComboHandType === handType && (ctx.comboStreak ?? 0) >= 1;
   const comboStreakApplied = isConsecutiveCombo ? (ctx.comboStreak ?? 0) + 1 : 1;
   const comboMult = isConsecutiveCombo
     ? Number((1 + (ctx.comboStreak ?? 0) * COMBO_STEP_BY_HAND[handType]).toFixed(2))
     : 1;
 
-  const totalMult = equipHandMult * faceMult * ctx.nextHandDamageMult * elementSpecificMult * comboMult;
+  // Element combo multiplier (same element consecutively: 1st = x1.0, 2nd = x1.1, +0.1 each)
+  const prevElems = ctx.lastComboElements ?? [];
+  const prevElemStreak = ctx.elemComboStreak ?? 0;
+  let elemComboStreakApplied = 0;
+  let elemComboMult = 1;
+  let elemComboElement: ElementType | null = null;
+  if (attackElements.length > 0) {
+    const matching = prevElems.filter((el) => attackElements.includes(el));
+    if (prevElemStreak >= 1 && matching.length > 0) {
+      elemComboStreakApplied = prevElemStreak + 1;
+      elemComboMult = Number((1 + prevElemStreak * ELEMENT_COMBO_STEP).toFixed(2));
+      elemComboElement = matching[0];
+    } else {
+      elemComboStreakApplied = 1;
+      elemComboMult = 1;
+      elemComboElement = attackElements[0];
+    }
+  }
+
+  const totalMult =
+    equipHandMult * faceMult * ctx.nextHandDamageMult * elementSpecificMult * comboMult * elemComboMult;
   const weakMult = ctx.playerWeakTurns > 0 ? 0.75 : 1;
-  const nonElemMultApplied = hasElements ? 1 : nonElementalMult;
+  const nonElemMultApplied = hasElements
+    ? 1
+    : nonElementalMult * (ctx.stageModifier?.nonElementalMult ?? 1);
 
   const preElementRaw =
     Math.round(effectiveBase * totalMult) +
@@ -311,12 +344,18 @@ function buildEvaluationForHand(
     targetEnemies = [selected];
   }
 
-  const counterMultValue = counterOverride ?? BASE_COUNTER_MULT;
   const targetPreviews: TargetDamagePreview[] = targetEnemies.map((enemy) => {
-    const isCountered = attackElements.some((el) => ELEMENT_COUNTERS[el] === enemy.element);
-    const cMult = isCountered ? counterMultValue : 1;
+    const counteringEls = attackElements.filter((el) => ELEMENT_COUNTERS[el] === enemy.element);
+    const isCountered = counteringEls.length > 0;
+    const baseCounter =
+      counteringEls.includes('light') && enemy.element === 'undead'
+        ? LIGHT_COUNTER_MULT
+        : BASE_COUNTER_MULT;
+    const cMult = isCountered ? (counterOverride ? Math.max(counterOverride, baseCounter) : baseCounter) : 1;
     const vMult = enemy.vulnerableTurns > 0 ? 1.35 : 1;
-    const effectiveDamage = Math.max(0, Math.round(preElementDamage * cMult * vMult));
+    const drMult =
+      enemy.damageReductionTurns > 0 ? Math.max(0.1, 1 - (enemy.damageReductionPct || 0.35)) : 1;
+    const effectiveDamage = Math.max(0, Math.round(preElementDamage * cMult * vMult * drMult));
     return {
       enemyId: enemy.id,
       rawDamage: preElementDamage,
@@ -330,11 +369,13 @@ function buildEvaluationForHand(
 
   // Shield, Heal, Vulnerable, Stun
   let shieldGain = 0;
-  if (!clearAllShield) {
-    const handShield = blockHandShield || blockShieldByEquip ? 0 : def.shieldGain;
-    const positiveShield = handShield + faceShieldGain;
+  if (!clearAllShield && !blockHandShield && !blockShieldByEquip) {
+    const positiveShield = def.shieldGain + faceShieldGain;
     const deltaAdjust = positiveShield > 0 ? equipShieldDelta : Math.min(0, equipShieldDelta);
-    shieldGain = Math.max(0, positiveShield + shieldDrawbackDelta + deltaAdjust);
+    const rawShield = Math.max(0, positiveShield + shieldDrawbackDelta + deltaAdjust);
+    shieldGain = ctx.stageModifier?.shieldGainMult
+      ? Math.floor(rawShield * ctx.stageModifier.shieldGainMult)
+      : rawShield;
   }
 
   const healMult = Math.max(0.25, 1 + equipHealDelta);
@@ -349,6 +390,9 @@ function buildEvaluationForHand(
     totalMult: Number(totalMult.toFixed(2)),
     comboStreakApplied,
     comboMult,
+    elemComboStreakApplied,
+    elemComboMult,
+    elemComboElement,
     flatFaceDamage,
     shieldDamageBonus,
     resonanceBonus,

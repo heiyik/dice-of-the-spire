@@ -219,7 +219,7 @@ export function playEnemyTurnVfx(stageRoot: HTMLElement, actions: EnemyActionEve
         `[data-enemy-id="${CSS.escape(ev.enemyId)}"]`,
       ) as HTMLElement | null;
 
-      if (enemyEl) {
+      if (enemyEl && (ev.intentType === 'attack' || ev.intentType === 'multi_attack')) {
         enemyEl.classList.remove('enemy-lunge');
         void enemyEl.offsetWidth;
         enemyEl.classList.add('enemy-lunge');
@@ -229,7 +229,7 @@ export function playEnemyTurnVfx(stageRoot: HTMLElement, actions: EnemyActionEve
       const ex = eRect ? eRect.left - stageRect.left + eRect.width * 0.5 : stageRect.width * 0.5;
       const ey = eRect ? eRect.top - stageRect.top + eRect.height * 0.5 : stageRect.height * 0.25;
 
-      // Per-intent visual on enemy card / arena
+      // Per-intent visual on enemy / arena (pure single action per turn)
       if (ev.intentType === 'shield' && ev.shieldGained > 0) {
         const dome = document.createElement('div');
         dome.className = 'vfx-enemy-shield';
@@ -243,6 +243,22 @@ export function playEnemyTurnVfx(stageRoot: HTMLElement, actions: EnemyActionEve
         shieldTxt.style.top = `${Math.max(10, ey - 14)}px`;
         shieldTxt.textContent = `+${ev.shieldGained} 🛡`;
         layer.appendChild(shieldTxt);
+      }
+
+      if (ev.intentType === 'damage_reduction' || ev.damageReductionApplied) {
+        const ward = document.createElement('div');
+        ward.className = 'vfx-enemy-dr';
+        ward.style.left = `${ex}px`;
+        ward.style.top = `${ey}px`;
+        layer.appendChild(ward);
+
+        const drTxt = document.createElement('div');
+        drTxt.className = 'vfx-shield-block-float';
+        drTxt.style.color = '#c4b5fd';
+        drTxt.style.left = `${ex}px`;
+        drTxt.style.top = `${Math.max(10, ey - 14)}px`;
+        drTxt.textContent = `🛡 -35%`;
+        layer.appendChild(drTxt);
       }
 
       if (ev.intentType === 'buff_attack' && ev.buffValue > 0) {
@@ -260,14 +276,6 @@ export function playEnemyTurnVfx(stageRoot: HTMLElement, actions: EnemyActionEve
         layer.appendChild(buffTxt);
       }
 
-      if (ev.intentType === 'debuff_weak' || ev.appliedWeak) {
-        const hex = document.createElement('div');
-        hex.className = 'vfx-enemy-hex';
-        hex.style.left = `${barX}px`;
-        hex.style.top = `${barY}px`;
-        layer.appendChild(hex);
-      }
-
       if (ev.intentType === 'summon_totem' && arenaEl) {
         const aRect = arenaEl.getBoundingClientRect();
         const portal = document.createElement('div');
@@ -277,8 +285,7 @@ export function playEnemyTurnVfx(stageRoot: HTMLElement, actions: EnemyActionEve
         layer.appendChild(portal);
       }
 
-      const dealtAnyHit = ev.damageToPlayer > 0 || ev.blockedByShield > 0;
-      if (dealtAnyHit || ev.intentType === 'attack' || ev.intentType === 'multi_attack') {
+      if (ev.intentType === 'attack' || ev.intentType === 'multi_attack') {
         const claw = document.createElement('div');
         claw.className = 'vfx-enemy-slash';
         claw.style.left = `${barX}px`;

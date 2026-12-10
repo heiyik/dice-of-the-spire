@@ -11,17 +11,17 @@
  
 
 export const ENEMY_ARCHETYPES                                 = {
-  // === ACT 1 (Tavern Cellar) ===
+  // === ACT 1 (Tavern Cellar) — Normal Enemies: Fire / Water / Wood ONLY ===
   goblin_cutthroat: {
     templateId: 'goblin_cutthroat',
     nameKey: 'enemy.goblin_cutthroat.name',
     artworkId: 'goblin',
     element: 'wood',
-    baseHp: 30,
+    baseHp: 28,
     isBoss: false,
     intents: [
-      { type: 'attack', value: 7 },
-      { type: 'shield', value: 5, shieldValue: 6 },
+      { type: 'attack', value: 6 },
+      { type: 'shield', value: 0, shieldValue: 7 },
       { type: 'multi_attack', value: 4, hits: 2 },
     ],
   },
@@ -29,13 +29,13 @@ export const ENEMY_ARCHETYPES                                 = {
     templateId: 'bone_archer',
     nameKey: 'enemy.bone_archer.name',
     artworkId: 'skeleton',
-    element: 'undead',
-    baseHp: 28,
+    element: 'water',
+    baseHp: 27,
     isBoss: false,
     intents: [
-      { type: 'attack', value: 8 },
-      { type: 'debuff_weak', value: 6 },
-      { type: 'attack', value: 10 },
+      { type: 'attack', value: 7 },
+      { type: 'damage_reduction', value: 0, damageReductionPct: 0.35 },
+      { type: 'attack', value: 9 },
     ],
   },
   tavern_brute: {
@@ -43,25 +43,12 @@ export const ENEMY_ARCHETYPES                                 = {
     nameKey: 'enemy.tavern_brute.name',
     artworkId: 'brute',
     element: 'fire',
-    baseHp: 44,
+    baseHp: 42,
     isBoss: false,
     intents: [
       { type: 'buff_attack', value: 3 },
-      { type: 'attack', value: 11 },
-      { type: 'shield', value: 7, shieldValue: 8 },
-    ],
-  },
-  gilded_mimic: {
-    templateId: 'gilded_mimic',
-    nameKey: 'enemy.gilded_mimic.name',
-    artworkId: 'mimic',
-    element: 'water',
-    baseHp: 58,
-    isBoss: false,
-    intents: [
-      { type: 'shield', value: 6, shieldValue: 12 },
-      { type: 'multi_attack', value: 5, hits: 2 },
-      { type: 'attack', value: 14 },
+      { type: 'attack', value: 10 },
+      { type: 'shield', value: 0, shieldValue: 9 },
     ],
   },
   blood_hound: {
@@ -76,32 +63,60 @@ export const ENEMY_ARCHETYPES                                 = {
       { type: 'attack', value: 6 },
     ],
   },
+  // Act 1 Elites & Boss (mixed elements including Undead)
+  gilded_mimic: {
+    templateId: 'gilded_mimic',
+    nameKey: 'enemy.gilded_mimic.name',
+    artworkId: 'mimic',
+    element: 'water',
+    baseHp: 58,
+    isBoss: false,
+    intents: [
+      { type: 'shield', value: 0, shieldValue: 13 },
+      { type: 'multi_attack', value: 5, hits: 2 },
+      { type: 'attack', value: 14 },
+    ],
+  },
+  crypt_knight: {
+    templateId: 'crypt_knight',
+    nameKey: 'enemy.crypt_knight.name',
+    artworkId: 'skeleton',
+    element: 'undead',
+    baseHp: 62,
+    isBoss: false,
+    intents: [
+      { type: 'attack', value: 11 },
+      { type: 'shield', value: 0, shieldValue: 12 },
+      { type: 'buff_attack', value: 3 },
+      { type: 'multi_attack', value: 5, hits: 2 },
+    ],
+  },
   obsidian_croupier: {
     templateId: 'obsidian_croupier',
     nameKey: 'enemy.obsidian_croupier.name',
     artworkId: 'croupier',
     element: 'undead',
-    baseHp: 112,
+    baseHp: 118,
     isBoss: true,
     intents: [
       { type: 'multi_attack', value: 6, hits: 2 },
-      { type: 'shield', value: 9, shieldValue: 14 },
-      { type: 'debuff_weak', value: 10 },
+      { type: 'shield', value: 0, shieldValue: 16 },
+      { type: 'damage_reduction', value: 0, damageReductionPct: 0.35 },
       { type: 'buff_attack', value: 3 },
       { type: 'attack', value: 16 },
     ],
   },
 
-  // === ACT 2 (Alchemical Forge) ===
+  // === ACT 2 (Alchemical Forge) — Normal Enemies: Fire / Water / Wood ONLY ===
   clockwork_sentinel: {
     templateId: 'clockwork_sentinel',
     nameKey: 'enemy.clockwork_sentinel.name',
     artworkId: 'sentinel',
     element: 'fire',
-    baseHp: 54,
+    baseHp: 56,
     isBoss: false,
     intents: [
-      { type: 'shield', value: 8, shieldValue: 14 },
+      { type: 'shield', value: 0, shieldValue: 15 },
       { type: 'attack', value: 13 },
       { type: 'multi_attack', value: 7, hits: 2 },
     ],
@@ -111,10 +126,10 @@ export const ENEMY_ARCHETYPES                                 = {
     nameKey: 'enemy.plague_alchemist.name',
     artworkId: 'alchemist',
     element: 'wood',
-    baseHp: 52,
+    baseHp: 54,
     isBoss: false,
     intents: [
-      { type: 'debuff_weak', value: 10 },
+      { type: 'damage_reduction', value: 0, damageReductionPct: 0.35 },
       { type: 'buff_attack', value: 3 },
       { type: 'attack', value: 15 },
     ],
@@ -124,10 +139,10 @@ export const ENEMY_ARCHETYPES                                 = {
     nameKey: 'enemy.gargoyle_frost.name',
     artworkId: 'gargoyle',
     element: 'water',
-    baseHp: 38,
+    baseHp: 40,
     isBoss: false,
     intents: [
-      { type: 'shield', value: 6, shieldValue: 10 },
+      { type: 'shield', value: 0, shieldValue: 11 },
       { type: 'attack', value: 11 },
     ],
   },
@@ -136,7 +151,7 @@ export const ENEMY_ARCHETYPES                                 = {
     nameKey: 'enemy.gargoyle_ember.name',
     artworkId: 'gargoyle_fire',
     element: 'fire',
-    baseHp: 36,
+    baseHp: 38,
     isBoss: false,
     intents: [
       { type: 'attack', value: 10 },
@@ -148,24 +163,39 @@ export const ENEMY_ARCHETYPES                                 = {
     nameKey: 'enemy.forge_wisp.name',
     artworkId: 'wisp',
     element: 'fire',
-    baseHp: 26,
+    baseHp: 28,
     isBoss: false,
     intents: [
       { type: 'attack', value: 7 },
       { type: 'multi_attack', value: 4, hits: 2 },
     ],
   },
+  // Act 2 Elites & Boss
   iron_juggernaut: {
     templateId: 'iron_juggernaut',
     nameKey: 'enemy.iron_juggernaut.name',
     artworkId: 'juggernaut',
     element: 'water',
-    baseHp: 96,
+    baseHp: 98,
     isBoss: false,
     intents: [
-      { type: 'shield', value: 10, shieldValue: 22 },
+      { type: 'shield', value: 0, shieldValue: 22 },
       { type: 'attack', value: 18 },
       { type: 'buff_attack', value: 4 },
+    ],
+  },
+  ashen_lich: {
+    templateId: 'ashen_lich',
+    nameKey: 'enemy.ashen_lich.name',
+    artworkId: 'reaper',
+    element: 'undead',
+    baseHp: 98,
+    isBoss: false,
+    intents: [
+      { type: 'attack', value: 16 },
+      { type: 'damage_reduction', value: 0, damageReductionPct: 0.35 },
+      { type: 'buff_attack', value: 4 },
+      { type: 'multi_attack', value: 8, hits: 2 },
     ],
   },
   polyhedral_automaton: {
@@ -173,27 +203,28 @@ export const ENEMY_ARCHETYPES                                 = {
     nameKey: 'enemy.polyhedral_automaton.name',
     artworkId: 'automaton',
     element: 'wood',
-    baseHp: 185,
+    baseHp: 192,
     isBoss: true,
     intents: [
-      { type: 'shield', value: 12, shieldValue: 24 },
+      { type: 'shield', value: 0, shieldValue: 24 },
       { type: 'multi_attack', value: 8, hits: 2 },
       { type: 'buff_attack', value: 4 },
+      { type: 'damage_reduction', value: 0, damageReductionPct: 0.35 },
       { type: 'attack', value: 21 },
     ],
   },
 
-  // === ACT 3 (Tower of Fate) ===
+  // === ACT 3 (Tower of Fate) — Normal Enemies: Fire / Water / Wood ONLY ===
   void_reaper: {
     templateId: 'void_reaper',
     nameKey: 'enemy.void_reaper.name',
     artworkId: 'reaper',
-    element: 'undead',
-    baseHp: 92,
+    element: 'fire',
+    baseHp: 94,
     isBoss: false,
     intents: [
       { type: 'attack', value: 18 },
-      { type: 'debuff_weak', value: 13 },
+      { type: 'damage_reduction', value: 0, damageReductionPct: 0.35 },
       { type: 'multi_attack', value: 9, hits: 2 },
     ],
   },
@@ -202,11 +233,11 @@ export const ENEMY_ARCHETYPES                                 = {
     nameKey: 'enemy.hexer_tide.name',
     artworkId: 'hexer_water',
     element: 'water',
-    baseHp: 56,
+    baseHp: 58,
     isBoss: false,
     intents: [
-      { type: 'shield', value: 9, shieldValue: 16 },
-      { type: 'debuff_weak', value: 11 },
+      { type: 'shield', value: 0, shieldValue: 18 },
+      { type: 'attack', value: 14 },
     ],
   },
   hexer_briar: {
@@ -214,36 +245,51 @@ export const ENEMY_ARCHETYPES                                 = {
     nameKey: 'enemy.hexer_briar.name',
     artworkId: 'hexer_wood',
     element: 'wood',
-    baseHp: 56,
+    baseHp: 58,
     isBoss: false,
     intents: [
       { type: 'buff_attack', value: 4 },
       { type: 'attack', value: 14 },
     ],
   },
+  shadow_stalker: {
+    templateId: 'shadow_stalker',
+    nameKey: 'enemy.shadow_stalker.name',
+    artworkId: 'stalker',
+    element: 'wood',
+    baseHp: 44,
+    isBoss: false,
+    intents: [
+      { type: 'attack', value: 10 },
+      { type: 'multi_attack', value: 6, hits: 2 },
+    ],
+  },
+  // Act 3 Elites & Boss
   crimson_warden: {
     templateId: 'crimson_warden',
     nameKey: 'enemy.crimson_warden.name',
     artworkId: 'warden',
     element: 'fire',
-    baseHp: 148,
+    baseHp: 150,
     isBoss: false,
     intents: [
-      { type: 'shield', value: 12, shieldValue: 24 },
+      { type: 'shield', value: 0, shieldValue: 26 },
       { type: 'multi_attack', value: 10, hits: 2 },
       { type: 'attack', value: 24 },
     ],
   },
-  shadow_stalker: {
-    templateId: 'shadow_stalker',
-    nameKey: 'enemy.shadow_stalker.name',
+  void_harbinger: {
+    templateId: 'void_harbinger',
+    nameKey: 'enemy.void_harbinger.name',
     artworkId: 'stalker',
     element: 'undead',
-    baseHp: 42,
+    baseHp: 152,
     isBoss: false,
     intents: [
-      { type: 'attack', value: 10 },
-      { type: 'multi_attack', value: 6, hits: 2 },
+      { type: 'multi_attack', value: 9, hits: 2 },
+      { type: 'shield', value: 0, shieldValue: 24 },
+      { type: 'buff_attack', value: 5 },
+      { type: 'attack', value: 23 },
     ],
   },
   octavia_boss: {
@@ -251,13 +297,13 @@ export const ENEMY_ARCHETYPES                                 = {
     nameKey: 'enemy.octavia_boss.name',
     artworkId: 'octavia',
     element: 'undead',
-    baseHp: 275,
+    baseHp: 285,
     isBoss: true,
     intents: [
       { type: 'multi_attack', value: 9, hits: 3 },
-      { type: 'shield', value: 15, shieldValue: 26 },
-      { type: 'summon_totem', value: 12 },
-      { type: 'debuff_weak', value: 18 },
+      { type: 'shield', value: 0, shieldValue: 28 },
+      { type: 'summon_totem', value: 0 },
+      { type: 'damage_reduction', value: 0, damageReductionPct: 0.35 },
       { type: 'attack', value: 26 },
     ],
   },
@@ -281,7 +327,7 @@ export const ENEMY_ARCHETYPES                                 = {
     baseHp: 38,
     isBoss: false,
     intents: [
-      { type: 'shield', value: 7, shieldValue: 12 },
+      { type: 'shield', value: 0, shieldValue: 14 },
       { type: 'attack', value: 9 },
     ],
   },
@@ -293,7 +339,7 @@ export const ENEMY_ARCHETYPES                                 = {
     baseHp: 38,
     isBoss: false,
     intents: [
-      { type: 'debuff_weak', value: 8 },
+      { type: 'damage_reduction', value: 0, damageReductionPct: 0.35 },
       { type: 'attack', value: 9 },
     ],
   },
@@ -308,11 +354,12 @@ export function instantiateEnemy(templateId        , scale = 1)             {
   }
   enemyUid += 1;
   const maxHp = Math.max(10, Math.round(arch.baseHp * scale));
+  const rawFirst = arch.intents[0];
   const firstIntent = {
-    ...arch.intents[0],
-    value: Math.max(1, Math.round(arch.intents[0].value * (1 + (scale - 1) * 0.75))),
-    shieldValue: arch.intents[0].shieldValue
-      ? Math.round(arch.intents[0].shieldValue * (1 + (scale - 1) * 0.6))
+    ...rawFirst,
+    value: rawFirst.value > 0 ? Math.max(1, Math.round(rawFirst.value * (1 + (scale - 1) * 0.75))) : 0,
+    shieldValue: rawFirst.shieldValue
+      ? Math.round(rawFirst.shieldValue * (1 + (scale - 1) * 0.6))
       : undefined,
   };
   return {
@@ -326,6 +373,8 @@ export function instantiateEnemy(templateId        , scale = 1)             {
     hp: maxHp,
     shield: 0,
     attackBonus: 0,
+    damageReductionTurns: 0,
+    damageReductionPct: 0,
     vulnerableTurns: 0,
     weakTurns: 0,
     stunned: false,
@@ -340,9 +389,10 @@ export function generateEncounterEnemies(
   isBoss         ,
   rng               = Math.random,
 )               {
-  const endlessExtra = Math.max(0, stage - 15);
+  const endlessExtra = Math.max(0, stage - 30);
   const endlessScale = Math.pow(1.18, endlessExtra);
-  const act = stage <= 5 ? 1 : stage <= 10 ? 2 : 3;
+  const act = stage <= 10 ? 1 : stage <= 20 ? 2 : 3;
+  const posInAct = (Math.max(1, stage) - 1) % 10;
 
   if (isBoss) {
     if (act === 1) return [instantiateEnemy('obsidian_croupier', endlessScale)];
@@ -354,14 +404,22 @@ export function generateEncounterEnemies(
   }
 
   if (isElite) {
-    if (act === 1) return [instantiateEnemy('gilded_mimic', endlessScale)];
-    if (act === 2) return [instantiateEnemy('iron_juggernaut', endlessScale)];
-    return [instantiateEnemy('crimson_warden', endlessScale)];
+    const eliteScale = (0.95 + posInAct * 0.015) * endlessScale;
+    const rollUndead = rng() < 0.5;
+    if (act === 1) {
+      return [instantiateEnemy(rollUndead ? 'crypt_knight' : 'gilded_mimic', eliteScale)];
+    }
+    if (act === 2) {
+      return [instantiateEnemy(rollUndead ? 'ashen_lich' : 'iron_juggernaut', eliteScale)];
+    }
+    return [instantiateEnemy(rollUndead ? 'void_harbinger' : 'crimson_warden', eliteScale)];
   }
 
-  // Normal encounters — include both single-target and multi-enemy packs so AOE matters!
+  // Normal encounters — Fire/Water/Wood ONLY, scaled gently across each 10-stage act
+  const normalScale = (stage === 1 ? 0.9 : 0.86 + posInAct * 0.032) * endlessScale;
+
   if (stage === 1) {
-    return [instantiateEnemy(rng() < 0.5 ? 'goblin_cutthroat' : 'bone_archer', 0.92)];
+    return [instantiateEnemy(rng() < 0.5 ? 'goblin_cutthroat' : 'bone_archer', 0.9)];
   }
 
   if (act === 1) {
@@ -372,7 +430,7 @@ export function generateEncounterEnemies(
       ['goblin_cutthroat', 'blood_hound'],
     ];
     const pack = pools[Math.floor(rng() * pools.length)];
-    return pack.map((id) => instantiateEnemy(id, endlessScale));
+    return pack.map((id) => instantiateEnemy(id, normalScale));
   }
 
   if (act === 2) {
@@ -383,7 +441,7 @@ export function generateEncounterEnemies(
       ['forge_wisp', 'forge_wisp', 'forge_wisp'],
     ];
     const pack = pools[Math.floor(rng() * pools.length)];
-    return pack.map((id) => instantiateEnemy(id, endlessScale));
+    return pack.map((id) => instantiateEnemy(id, normalScale));
   }
 
   const pools3 = [
@@ -393,5 +451,5 @@ export function generateEncounterEnemies(
     ['void_reaper', 'shadow_stalker'],
   ];
   const pack3 = pools3[Math.floor(rng() * pools3.length)];
-  return pack3.map((id) => instantiateEnemy(id, endlessScale));
+  return pack3.map((id) => instantiateEnemy(id, normalScale));
 }

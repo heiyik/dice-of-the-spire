@@ -2,11 +2,19 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { getEquipmentById } from '../catalog/equipment';
 import { createFaceInstance } from '../catalog/faces';
-import { createStarterFace } from '../constants';
+import { getStageModifier } from '../catalog/modifiers';
+import { createStarterFace, POKER_HANDS } from '../constants';
 import { evaluateHand, type EvalContext } from '../pokerEvaluator';
 import type { DieFace, EnemyElement, EnemyState } from '../types';
 
-function makeEnemy(id: string, element: EnemyElement, hp = 50, shield = 0, vuln = 0): EnemyState {
+function makeEnemy(
+  id: string,
+  element: EnemyElement,
+  hp = 50,
+  shield = 0,
+  vuln = 0,
+  drTurns = 0,
+): EnemyState {
   return {
     id,
     templateId: 'test',
@@ -20,6 +28,8 @@ function makeEnemy(id: string, element: EnemyElement, hp = 50, shield = 0, vuln 
     attackBonus: 0,
     vulnerableTurns: vuln,
     weakTurns: 0,
+    damageReductionTurns: drTurns,
+    damageReductionPct: drTurns > 0 ? 0.35 : 0,
     stunned: false,
     intent: { type: 'attack', value: 5 },
     intentPatternIndex: 0,
@@ -187,7 +197,8 @@ test('solves dual, odd, even, wild-rank, wild-suit, and omni-wild faces with dra
     [makeFixedFace(1, 'ruby'), makeFixedFace(2, 'sapphire'), oddFace, evenFace, wildRank],
     ctx,
   );
-  assert.equal(straightRes.best.handType, 'straight');
+  assert.equal(straightRes.best.handType, 'full_house');
+  assert.ok(straightRes.alternatives.some((a) => a.handType === 'straight'));
   assert.equal(straightRes.best.selfDamage, 4);
 
   const omniPair = evaluateHand(
@@ -254,7 +265,7 @@ test('enforces Fire>Wood>Water>Fire, Light>Undead counters, Rings, Tomes, Prism,
   const allTopazStraightFlush = [1, 2, 3, 4, 5].map((r) => makeFixedFace(r as 1 | 2 | 3 | 4 | 5, 'topaz'));
   const lightVsUndead = evaluateHand(allTopazStraightFlush, makeBaseCtx([undeadEnemy])).best;
   assert.equal(lightVsUndead.targetPreviews[0].isCountered, true);
-  assert.equal(lightVsUndead.targetPreviews[0].effectiveDamage, 43); // round(34 * 1.25)
+  assert.equal(lightVsUndead.targetPreviews[0].effectiveDamage, 48); // round(34 * 1.4)
   assert.equal(evaluateHand(allTopazStraightFlush, makeBaseCtx([fireEnemy])).best.targetPreviews[0].isCountered, false);
 
   const mixedHand = [
@@ -366,5 +377,134 @@ test('computes tiered consecutive same-hand combo multipliers and resets on diff
   assert.equal(switched.comboStreakApplied, 1);
   assert.equal(switched.comboMult, 1);
 });
+
+test('all poker hands have zero inherent shield/heal and Full House deals 26 piercing', () => {
+  for (const def of Object.values(POKER_HANDS)) {
+    assert.equal(def.shieldGain, 0);
+    assert.equal(def.healGain, 0);
+  }
+  assert.equal(POKER_HANDS.full_house.baseDamage, 26);
+  assert.equal(POKER_HANDS.full_house.isPiercing, true);
+});
+
+test('shield-pip faces grant 1:1 shield across all played dice including unused ranks', () => {
+  const ctx = makeBaseCtx([makeEnemy('e1', 'undead', 200)]);
+  const heavyShield: DieFace = { ...createFaceInstance('heavy_shield', () => 0), ranks: [4], suits: ['sapphire'] };
+  const dualShield: DieFace = { ...createFaceInstance('dual_shield', () => 0), ranks: [3, 5], suits: ['emerald'] };
+
+  // Pair of 5s + unused rank-1 starter shield face + unused heavy_shield(4) = one_pair + 1 + 4 = 5 shield
+  const res = evaluateHand(
+    [
+      makeFixedFace(5, 'ruby'),
+      makeFixedFace(5, 'sapphire'),
+      makeFixedFace(1, 'emerald'),
+      heavyShield,
+    ],
+    ctx,
+  ).best;
+  assert.equal(res.handType, 'one_pair');
+  assert.equal(res.shieldGain, 5);
+
+  // Dual-rank shield uses higher rank (5) even when matched on lower/other rank
+  const dualRes = evaluateHand(
+    [makeFixedFace(2, 'ruby'), makeFixedFace(3, 'sapphire'), dualShield],
+    ctx,
+  ).best;
+  assert.equal(dualRes.shieldGain, 5);
+});
+
+test('computes consecutive same-element combo multiplier (+0.1/hit), multiplies with Skill Combo, and resets on element switch', () => {
+  const ctx = makeBaseCtx([makeEnemy('e1', 'undead', 200)]);
+
+  // 1st Fire play: primes element combo at x1.0
+  const fire1 = evaluateHand([makeFixedFace(3, 'ruby')], ctx).best;
+  assert.equal(fire1.elemComboStreakApplied, 1);
+  assert.equal(fire1.elemComboMult, 1);
+  assert.equal(fire1.elemComboElement, 'fire');
+
+  // 2nd consecutive Fire play (with different hand one_pair): elemComboMult = 1.1
+  const fire2 = evaluateHand([makeFixedFace(3, 'ruby'), makeFixedFace(3, 'ruby')], {
+    ...ctx,
+    lastComboElements: ['fire'],
+    elemComboStreak: 1,
+    lastComboHandType: 'high_card',
+    comboStreak: 1,
+  }).best;
+  assert.equal(fire2.elemComboStreakApplied, 2);
+  assert.equal(fire2.elemComboMult, 1.1);
+  assert.equal(fire2.comboMult, 1);
+  assert.equal(fire2.totalEffectiveDamage, 10); // round(9 * 1.1)
+
+  // 3rd consecutive Fire play matching Skill Combo too: round(9 * (1.15 * 1.2))
+  const fire3SameSkill = evaluateHand([makeFixedFace(3, 'ruby'), makeFixedFace(3, 'ruby')], {
+    ...ctx,
+    lastComboElements: ['fire'],
+    elemComboStreak: 2,
+    lastComboHandType: 'one_pair',
+    comboStreak: 1,
+  }).best;
+  assert.equal(fire3SameSkill.comboMult, 1.15);
+  assert.equal(fire3SameSkill.elemComboMult, 1.2);
+  assert.equal(fire3SameSkill.elemComboStreakApplied, 3);
+  assert.equal(fire3SameSkill.totalEffectiveDamage, Math.round(9 * 1.15 * 1.2));
+
+  // Switching to Water resets element streak back to 1
+  const waterSwitch = evaluateHand([makeFixedFace(3, 'sapphire')], {
+    ...ctx,
+    lastComboElements: ['fire'],
+    elemComboStreak: 3,
+  }).best;
+  assert.equal(waterSwitch.elemComboStreakApplied, 1);
+  assert.equal(waterSwitch.elemComboMult, 1);
+  assert.equal(waterSwitch.elemComboElement, 'water');
+
+  // Mixed non-elemental play resets element streak to 0
+  const nonElem = evaluateHand([makeFixedFace(3, 'ruby'), makeFixedFace(3, 'sapphire')], {
+    ...ctx,
+    lastComboElements: ['fire'],
+    elemComboStreak: 3,
+  }).best;
+  assert.equal(nonElem.elemComboStreakApplied, 0);
+  assert.equal(nonElem.elemComboMult, 1);
+});
+
+test('applies enemy damageReductionTurns (-35%) and Elite/Boss stage modifiers accurately', () => {
+  const drEnemy = makeEnemy('dr1', 'undead', 100, 0, 0, 1);
+  const resDr = evaluateHand([makeFixedFace(4, 'ruby'), makeFixedFace(4, 'sapphire')], makeBaseCtx([drEnemy])).best;
+  // Base one_pair (9) * 0.65 = 5.85 -> 6
+  assert.equal(resDr.targetPreviews[0].effectiveDamage, 6);
+
+  const normalEnemy = makeEnemy('n1', 'undead', 100);
+  const bluntRes = evaluateHand([makeFixedFace(4, 'ruby')], {
+    ...makeBaseCtx([normalEnemy]),
+    stageModifier: getStageModifier('elite_blunt_blade'),
+  }).best;
+  assert.equal(bluntRes.totalEffectiveDamage, 4); // 6 - 2
+
+  const abyssRes = evaluateHand([makeFixedFace(4, 'ruby')], {
+    ...makeBaseCtx([normalEnemy]),
+    stageModifier: getStageModifier('boss_abyssal_pressure'),
+  }).best;
+  assert.equal(abyssRes.totalEffectiveDamage, 2); // 6 - 4
+
+  const shatterRes = evaluateHand([makeFixedFace(1, 'ruby'), makeFixedFace(1, 'sapphire'), makeFixedFace(1, 'emerald')], {
+    ...makeBaseCtx([normalEnemy]),
+    stageModifier: getStageModifier('boss_shatter_aura'),
+  }).best;
+  assert.equal(shatterRes.shieldGain, 1); // floor(3 * 0.5)
+
+  const tollRes = evaluateHand([makeFixedFace(4, 'ruby')], {
+    ...makeBaseCtx([normalEnemy]),
+    stageModifier: getStageModifier('boss_blood_toll'),
+  }).best;
+  assert.equal(tollRes.selfDamage, 3);
+
+  const dullRes = evaluateHand([makeFixedFace(4, 'ruby'), makeFixedFace(4, 'sapphire')], {
+    ...makeBaseCtx([normalEnemy]),
+    stageModifier: getStageModifier('elite_dull_color'),
+  }).best;
+  assert.equal(dullRes.totalEffectiveDamage, 7); // round(9 * 0.8)
+});
+
 
 

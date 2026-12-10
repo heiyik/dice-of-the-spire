@@ -1,6 +1,8 @@
 import { ENEMY_ARCHETYPES, generateEncounterEnemies, instantiateEnemy } from './catalog/enemies.js';
+import { getStageModifier, rollStageModifier } from './catalog/modifiers.js';
 import {
   BASE_RUN_REROLLS,
+  MAX_STAGES,
   createVirtualDie,
 } from './constants.js';
 import { evaluateHand,                  } from './pokerEvaluator.js';
@@ -17,6 +19,7 @@ import { evaluateHand,                  } from './pokerEvaluator.js';
                 
             
            
+                  
             
                  
 
@@ -31,6 +34,16 @@ function makeLog(key        , params                                  ) {
 export function getAllCombatDice(run          )        {
   const virtual = run.combat?.virtualDie ? [run.combat.virtualDie] : [];
   return [...run.dice, ...virtual];
+}
+
+export function getMaxPlayableDice(run          )         {
+  const mod = getStageModifier(run.combat?.stageModifierId);
+  return mod?.maxPlayDice ?? 5;
+}
+
+export function isRerollDisabled(run          )          {
+  const mod = getStageModifier(run.combat?.stageModifierId);
+  return Boolean(mod?.rerollDisabled);
 }
 
 export function resolveEffectiveFace(roll               , die     )          {
@@ -124,8 +137,25 @@ export function startCombat(
   isElite         ,
   isBoss         ,
   rng               = Math.random,
+  stageModifierId                         ,
 )           {
-  const enemies = generateEncounterEnemies(stage, isElite, isBoss, rng);
+  const resolvedModId                         =
+    stageModifierId !== undefined
+      ? stageModifierId
+      : isBoss
+        ? rollStageModifier('boss', rng).id
+        : isElite
+          ? rollStageModifier('elite', rng).id
+          : null;
+  const mod = getStageModifier(resolvedModId);
+  const actIdx = stage <= 10 ? 0 : stage <= 20 ? 1 : 2;
+
+  const baseEnemies = generateEncounterEnemies(stage, isElite, isBoss, rng);
+  const startEnemyShield = mod?.enemyStartShieldByAct ? mod.enemyStartShieldByAct[actIdx] : 0;
+  const enemies =
+    startEnemyShield > 0
+      ? baseEnemies.map((e) => ({ ...e, shield: e.shield + startEnemyShield }))
+      : baseEnemies;
 
   let startShield = 0;
   let startSelfDmg = 0;
@@ -146,6 +176,7 @@ export function startCombat(
     stage,
     isElite,
     isBoss,
+    stageModifierId: resolvedModId,
     turn: 1,
     enemies,
     rolls,
@@ -154,7 +185,9 @@ export function startCombat(
     lastPlayedIndices: [],
     lastComboHandType: null,
     comboStreak: 0,
-    playerWeakTurns: 0,
+    lastComboElements: [],
+    elemComboStreak: 0,
+    playerWeakTurns: mod?.startPlayerWeakTurns ?? 0,
     handPlayedThisTurn: false,
     activeTurnInfusedElements: [],
     nextHandDamageMult: 1,
@@ -181,13 +214,14 @@ export function toggleSelectDie(run          , dieIndex        )           {
   const maxIndex = getAllCombatDice(run).length - 1;
   if (dieIndex < 0 || dieIndex > maxIndex) return run;
 
+  const maxPlay = getMaxPlayableDice(run);
   const current = run.combat.selectedDiceIndices;
   const exists = current.includes(dieIndex);
   let next          ;
   if (exists) {
     next = current.filter((i) => i !== dieIndex);
   } else {
-    if (current.length >= 5) {
+    if (current.length >= maxPlay) {
       return run;
     }
     next = [...current, dieIndex];
@@ -206,7 +240,10 @@ export function toggleSelectDie(run          , dieIndex        )           {
 export function setSelectedDice(run          , indices          )           {
   if (!run.combat) return run;
   const allLen = getAllCombatDice(run).length;
-  const filtered = indices.filter((i, pos) => i >= 0 && i < allLen && indices.indexOf(i) === pos).slice(0, 5);
+  const maxPlay = getMaxPlayableDice(run);
+  const filtered = indices
+    .filter((i, pos) => i >= 0 && i < allLen && indices.indexOf(i) === pos)
+    .slice(0, maxPlay);
   return {
     ...run,
     combat: {
@@ -222,13 +259,17 @@ export function rerollDice(
   targetIndices          ,
   rng               = Math.random,
 )           {
-  if (!run.combat || run.rerollsLeft <= 0) {
+  if (!run.combat || run.rerollsLeft <= 0 || isRerollDisabled(run)) {
     return run;
   }
   const uniqueTargets = Array.from(new Set(targetIndices)).slice(0, 5);
   if (uniqueTargets.length === 0 || targetIndices.length > 5) {
     return run;
   }
+
+  const mod = getStageModifier(run.combat.stageModifierId);
+  const rerollPenalty = mod?.rerollSelfDamage ?? 0;
+  const nextHp = Math.max(0, run.hp - rerollPenalty);
 
   const dice = getAllCombatDice(run);
   const rerollSet = new Set(uniqueTargets);
@@ -252,19 +293,32 @@ export function rerollDice(
     };
   });
 
+  const nextCombat              = {
+    ...run.combat,
+    rolls: nextRolls,
+    selectedDiceIndices: [],
+    preferredHandOverride: null,
+    combatLog: [
+      ...run.combat.combatLog.slice(-14),
+      makeLog('log.reroll', { count: uniqueTargets.length }),
+    ],
+  };
+
+  if (nextHp <= 0) {
+    return {
+      ...run,
+      hp: 0,
+      phase: 'defeat',
+      rerollsLeft: Math.max(0, run.rerollsLeft - 1 + bonusCharges),
+      combat: nextCombat,
+    };
+  }
+
   return {
     ...run,
+    hp: nextHp,
     rerollsLeft: Math.max(0, run.rerollsLeft - 1 + bonusCharges),
-    combat: {
-      ...run.combat,
-      rolls: nextRolls,
-      selectedDiceIndices: [],
-      preferredHandOverride: null,
-      combatLog: [
-        ...run.combat.combatLog.slice(-14),
-        makeLog('log.reroll', { count: uniqueTargets.length }),
-      ],
-    },
+    combat: nextCombat,
   };
 }
 
@@ -272,10 +326,11 @@ export function previewSelectedHand(
   run          ,
   selectedEnemyId               ,
 )                              {
+  const maxPlay = getMaxPlayableDice(run);
   if (
     !run.combat ||
     run.combat.selectedDiceIndices.length < 1 ||
-    run.combat.selectedDiceIndices.length > 5
+    run.combat.selectedDiceIndices.length > maxPlay
   ) {
     return null;
   }
@@ -297,6 +352,9 @@ export function previewSelectedHand(
     selectedEnemyId,
     lastComboHandType: run.combat.lastComboHandType,
     comboStreak: run.combat.comboStreak,
+    lastComboElements: run.combat.lastComboElements,
+    elemComboStreak: run.combat.elemComboStreak,
+    stageModifier: getStageModifier(run.combat.stageModifierId),
   };
 
   return evaluateHand(faces, ctx, run.combat.preferredHandOverride);
@@ -361,7 +419,10 @@ export function useConsumableInCombat(
       const target = findTarget();
       if (target) {
         target.shield = 0;
-        const dmg = target.vulnerableTurns > 0 ? Math.round(3 * 1.35) : 3;
+        const vulnMult = target.vulnerableTurns > 0 ? 1.35 : 1;
+        const drMult =
+          target.damageReductionTurns > 0 ? Math.max(0.1, 1 - (target.damageReductionPct || 0.35)) : 1;
+        const dmg = Math.round(3 * vulnMult * drMult);
         target.hp = Math.max(0, target.hp - dmg);
       }
       break;
@@ -388,7 +449,10 @@ export function useConsumableInCombat(
     case 'arcane_bolt': {
       const target = findTarget();
       if (target) {
-        const dmg = target.vulnerableTurns > 0 ? Math.round(16 * 1.35) : 16;
+        const vulnMult = target.vulnerableTurns > 0 ? 1.35 : 1;
+        const drMult =
+          target.damageReductionTurns > 0 ? Math.max(0.1, 1 - (target.damageReductionPct || 0.35)) : 1;
+        const dmg = Math.round(16 * vulnMult * drMult);
         const updated = applyShieldDamageToEnemy(target, dmg, false);
         enemies = enemies.map((e) => (e.id === target.id ? updated : e));
       }
@@ -398,7 +462,10 @@ export function useConsumableInCombat(
       const target = findTarget();
       const bashDmg = nextRun.shield;
       if (target && bashDmg > 0) {
-        const dmg = target.vulnerableTurns > 0 ? Math.round(bashDmg * 1.35) : bashDmg;
+        const vulnMult = target.vulnerableTurns > 0 ? 1.35 : 1;
+        const drMult =
+          target.damageReductionTurns > 0 ? Math.max(0.1, 1 - (target.damageReductionPct || 0.35)) : 1;
+        const dmg = Math.round(bashDmg * vulnMult * drMult);
         const updated = applyShieldDamageToEnemy(target, dmg, false);
         enemies = enemies.map((e) => (e.id === target.id ? updated : e));
       }
@@ -431,7 +498,9 @@ export function useConsumableInCombat(
     case 'fireflask': {
       enemies = enemies.map((e) => {
         if (e.hp <= 0) return e;
-        const dmg = e.vulnerableTurns > 0 ? Math.round(18 * 1.35) : 18;
+        const vulnMult = e.vulnerableTurns > 0 ? 1.35 : 1;
+        const drMult = e.damageReductionTurns > 0 ? Math.max(0.1, 1 - (e.damageReductionPct || 0.35)) : 1;
+        const dmg = Math.round(18 * vulnMult * drMult);
         return applyShieldDamageToEnemy(e, dmg, false);
       });
       nextRun.hp = Math.max(0, nextRun.hp - 4);
@@ -469,10 +538,11 @@ export function resolvePlayerAttackStep(
   run          ,
   selectedEnemyId               ,
 )           {
+  const maxPlay = getMaxPlayableDice(run);
   if (
     !run.combat ||
     run.combat.selectedDiceIndices.length < 1 ||
-    run.combat.selectedDiceIndices.length > 5
+    run.combat.selectedDiceIndices.length > maxPlay
   ) {
     return run;
   }
@@ -561,6 +631,23 @@ export function resolvePlayerAttackStep(
     return updated;
   });
 
+  // Update consecutive element combo streak
+  if (evalResult.attackElements.length === 0) {
+    combat.lastComboElements = [];
+    combat.elemComboStreak = 0;
+  } else {
+    const matching = combat.lastComboElements.filter((el) =>
+      evalResult.attackElements.includes(el),
+    );
+    if (combat.elemComboStreak >= 1 && matching.length > 0) {
+      combat.lastComboElements = matching;
+      combat.elemComboStreak = evalResult.elemComboStreakApplied;
+    } else {
+      combat.lastComboElements = [...evalResult.attackElements];
+      combat.elemComboStreak = 1;
+    }
+  }
+
   vfxEventCounter += 1;
   combat.enemies = enemies;
   combat.lastPlayedIndices = playedIndices;
@@ -627,6 +714,7 @@ export function resolveEnemyTurnStep(run          , rng               = Math.ran
   const nextEnemies               = [];
   const summoned               = [];
   const enemyActions                     = [];
+  const scale = Math.pow(1.18, Math.max(0, combat.stage - MAX_STAGES));
 
   for (const enemy of combat.enemies) {
     if (enemy.hp <= 0) {
@@ -635,6 +723,12 @@ export function resolveEnemyTurnStep(run          , rng               = Math.ran
     }
 
     const updated = { ...enemy };
+    // Expire previous turn's 1-turn damage reduction before executing new intent
+    updated.damageReductionTurns = Math.max(0, updated.damageReductionTurns - 1);
+    if (updated.damageReductionTurns === 0) {
+      updated.damageReductionPct = 0;
+    }
+
     if (updated.stunned) {
       updated.stunned = false;
     } else {
@@ -647,7 +741,7 @@ export function resolveEnemyTurnStep(run          , rng               = Math.ran
       let actionHits = 1;
       let actionShieldGained = 0;
       let actionBuffVal = 0;
-      let actionAppliedWeak = false;
+      let actionDrApplied = false;
       let actionSummoned = false;
 
       const applyHitToPlayer = (dmg        ) => {
@@ -675,7 +769,12 @@ export function resolveEnemyTurnStep(run          , rng               = Math.ran
         case 'shield': {
           actionShieldGained = intent.shieldValue ?? 10;
           updated.shield += actionShieldGained;
-          if (intent.value > 0) applyHitToPlayer(calcAtk(intent.value));
+          break;
+        }
+        case 'damage_reduction': {
+          actionDrApplied = true;
+          updated.damageReductionTurns = 1;
+          updated.damageReductionPct = intent.damageReductionPct ?? 0.35;
           break;
         }
         case 'buff_attack': {
@@ -683,19 +782,11 @@ export function resolveEnemyTurnStep(run          , rng               = Math.ran
           updated.attackBonus += intent.value;
           break;
         }
-        case 'debuff_weak': {
-          actionAppliedWeak = true;
-          combat.playerWeakTurns += 2;
-          if (intent.value > 0) applyHitToPlayer(calcAtk(intent.value));
-          break;
-        }
         case 'summon_totem': {
-          applyHitToPlayer(calcAtk(intent.value));
           const livingCount = combat.enemies.filter((e) => e.hp > 0).length + summoned.length;
           if (livingCount < 3) {
             const totemIds = ['fate_totem_fire', 'fate_totem_water', 'fate_totem_wood'];
             const pick = totemIds[Math.floor(rng() * totemIds.length)];
-            const scale = Math.pow(1.18, Math.max(0, combat.stage - 15));
             summoned.push(instantiateEnemy(pick, scale));
             actionSummoned = true;
           }
@@ -711,7 +802,7 @@ export function resolveEnemyTurnStep(run          , rng               = Math.ran
         hits: actionHits,
         shieldGained: actionShieldGained,
         buffValue: actionBuffVal,
-        appliedWeak: actionAppliedWeak,
+        damageReductionApplied: actionDrApplied,
         summoned: actionSummoned,
       });
     }
@@ -719,12 +810,14 @@ export function resolveEnemyTurnStep(run          , rng               = Math.ran
     const arch = ENEMY_ARCHETYPES[updated.templateId];
     if (arch && arch.intents.length > 0) {
       const nextPatternIdx = (updated.intentPatternIndex + 1) % arch.intents.length;
-      const scale = Math.pow(1.18, Math.max(0, combat.stage - 15));
       const nextTemplateIntent = arch.intents[nextPatternIdx];
       updated.intentPatternIndex = nextPatternIdx;
       updated.intent = {
         ...nextTemplateIntent,
-        value: Math.max(1, Math.round(nextTemplateIntent.value * (1 + (scale - 1) * 0.75))),
+        value:
+          nextTemplateIntent.value > 0
+            ? Math.max(1, Math.round(nextTemplateIntent.value * (1 + (scale - 1) * 0.75)))
+            : 0,
         shieldValue: nextTemplateIntent.shieldValue
           ? Math.round(nextTemplateIntent.shieldValue * (1 + (scale - 1) * 0.6))
           : undefined,
