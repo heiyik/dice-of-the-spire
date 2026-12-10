@@ -1,7 +1,8 @@
+                                                       
 import { escapeHtml } from './i18n.js';
 
 const ITEM_SVG_BODIES                         = {
-  // === EQUIPMENT (27) ===
+  // === EQUIPMENT ===
   titan_belt: `
     <circle cx="24" cy="24" r="19" fill="#3a2010" stroke="#c98f3b" stroke-width="2.5"/>
     <path d="M10 24c0-5 28-5 28 0v5c0 4-28 4-28 0z" fill="#7c4722" stroke="#d9a14a" stroke-width="1.8"/>
@@ -121,6 +122,37 @@ const ITEM_SVG_BODIES                         = {
     <path d="M24 24l0 8" stroke="#b45309" stroke-width="2"/>
     <path d="M12 24a12 12 0 0 1 24 0" fill="none" stroke="#a855f7" stroke-width="1.5" stroke-dasharray="3 2"/>
   `,
+  fortress_mirror: `
+    <path d="M13 10h22v14c0 9-11 15-11 15s-11-6-11-15z" fill="#94a3b8" stroke="#f8fafc" stroke-width="2"/>
+    <path d="M18 17l12 12M30 17l-12 12" stroke="#38bdf8" stroke-width="2.4" stroke-linecap="round"/>
+    <circle cx="24" cy="23" r="3.2" fill="#f8fafc"/>
+  `,
+  iron_bastion_seal: `
+    <polygon points="24,7 38,15 38,31 24,41 10,31 10,15" fill="#334155" stroke="#e2e8f0" stroke-width="2.2"/>
+    <path d="M17 16h14v9c0 6-7 10-7 10s-7-4-7-10z" fill="#64748b" stroke="#f8fafc" stroke-width="1.6"/>
+    <circle cx="24" cy="24" r="2.6" fill="#fde047"/>
+  `,
+  echo_gauntlet: `
+    <path d="M15 17l7-7 11 11-7 7z" fill="#92400e" stroke="#f59e0b" stroke-width="2"/>
+    <path d="M11 33l10-10M18 37l10-10" stroke="#fde047" stroke-width="3" stroke-linecap="round"/>
+    <circle cx="32" cy="14" r="4" fill="#ef4444" stroke="#fecaca" stroke-width="1.4"/>
+  `,
+  twin_tempo_charm: `
+    <circle cx="17" cy="24" r="9" fill="#991b1b" stroke="#fca5a5" stroke-width="2"/>
+    <circle cx="31" cy="24" r="9" fill="#1d4ed8" stroke="#93c5fd" stroke-width="2"/>
+    <path d="M14 24h20" stroke="#fde047" stroke-width="2.5" stroke-linecap="round"/>
+  `,
+  elemental_conduit: `
+    <circle cx="24" cy="24" r="15" fill="#0f172a" stroke="#38bdf8" stroke-width="2.2"/>
+    <path d="M24 10c4 5 7 9 4 14-2 2-6 2-8 0-3-5 0-9 4-14z" fill="#fb923c"/>
+    <path d="M14 31c5-4 15-4 20 0" stroke="#4ade80" stroke-width="2.5" stroke-linecap="round"/>
+    <circle cx="24" cy="26" r="3.5" fill="#fde047"/>
+  `,
+  prismatic_catalyst_orb: `
+    <circle cx="24" cy="24" r="15" fill="#312e81" stroke="#fde047" stroke-width="2.4"/>
+    <polygon points="24,11 28,20 37,24 28,28 24,37 20,28 11,24 20,20" fill="#a855f7" stroke="#f8fafc" stroke-width="1.4"/>
+    <circle cx="24" cy="24" r="4.2" fill="#38bdf8"/>
+  `,
   gambler_pocketwatch: `
     <circle cx="24" cy="26" r="14" fill="#fef3c7" stroke="#d97706" stroke-width="3"/>
     <rect x="21" y="7" width="6" height="5" rx="1" fill="#d97706"/>
@@ -228,4 +260,83 @@ const FALLBACK_BODY = `
 export function renderItemIconSvg(itemId        , className = 'item-icon-svg')         {
   const body = ITEM_SVG_BODIES[itemId] ?? FALLBACK_BODY;
   return `<svg class="${escapeHtml(className)}" viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">${body}</svg>`;
+}
+
+export function renderIntentIconSvg(type                             )         {
+  let body = '';
+  switch (type) {
+    case 'attack':
+      body = `
+        <path d="M6 18l9-9 3 3-9 9z" fill="#fecaca"/>
+        <path d="M15 9l4-3-3 4z" fill="#fff"/>
+        <path d="M4 20l5-5" stroke="#fde047" stroke-width="2.4" stroke-linecap="round"/>
+      `;
+      break;
+    case 'multi_attack':
+      body = `
+        <path d="M5 19L19 5M19 19L5 5" stroke="#fca5a5" stroke-width="2.6" stroke-linecap="round"/>
+        <path d="M4 17l3 3M20 17l-3 3" stroke="#fde047" stroke-width="2.4" stroke-linecap="round"/>
+      `;
+      break;
+    case 'shield':
+      body = `
+        <path d="M6 5h12v7c0 5-6 8-6 8s-6-3-6-8z" fill="#93c5fd" stroke="#1e3a8a" stroke-width="1.8"/>
+        <path d="M12 6v12" stroke="#f8fafc" stroke-width="1.4"/>
+      `;
+      break;
+    case 'damage_reduction':
+      body = `
+        <polygon points="12,3 20,8 20,16 12,21 4,16 4,8" fill="#a78bfa" stroke="#ede9fe" stroke-width="1.8"/>
+        <circle cx="12" cy="12" r="3.5" fill="#4c1d95"/>
+      `;
+      break;
+    case 'buff_attack':
+      body = `
+        <path d="M12 4l7 7h-4v9H9v-9H5z" fill="#fb923c" stroke="#fef08a" stroke-width="1.5"/>
+      `;
+      break;
+    case 'summon_totem':
+      body = `
+        <polygon points="12,3 20,12 12,21 4,12" fill="#c084fc" stroke="#fef08a" stroke-width="1.5"/>
+        <circle cx="12" cy="12" r="3" fill="#fef08a"/>
+      `;
+      break;
+    case 'stunned':
+      body = `
+        <polygon points="12,3 14,9 20,10 15,14 16,20 12,17 8,20 9,14 4,10 10,9" fill="#fde047"/>
+      `;
+      break;
+  }
+  return `<svg class="intent-icon-svg" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">${body}</svg>`;
+}
+
+export function renderShopSceneSvg()         {
+  return `
+    <svg class="scene-banner-svg" viewBox="0 0 180 64" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <rect x="8" y="22" width="164" height="36" rx="4" fill="#3a2112" stroke="#b98332" stroke-width="2"/>
+      <path d="M4 22L16 6h148l12 16z" fill="#991b1b" stroke="#f2c44e" stroke-width="2"/>
+      <path d="M26 6l-6 16M52 6l-3 16M78 6l-1 16M104 6l1 16M130 6l3 16M156 6l6 16" stroke="#fef3c7" stroke-width="3.5" opacity="0.72"/>
+      <circle cx="34" cy="34" r="6" fill="#fde047" opacity="0.85"/>
+      <circle cx="146" cy="34" r="6" fill="#fde047" opacity="0.85"/>
+      <rect x="52" y="34" width="76" height="20" rx="3" fill="#5b341b" stroke="#c7933b" stroke-width="1.5"/>
+      <circle cx="70" cy="44" r="5" fill="#dc2626" stroke="#fecaca" stroke-width="1"/>
+      <circle cx="90" cy="44" r="5" fill="#38bdf8" stroke="#e0f2fe" stroke-width="1"/>
+      <polygon points="110,38 115,44 110,50 105,44" fill="#facc15"/>
+    </svg>
+  `;
+}
+
+export function renderRestHearthSvg()         {
+  return `
+    <svg class="scene-banner-svg" viewBox="0 0 180 64" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <path d="M16 58V22c0-10 10-16 24-16h100c14 0 24 6 24 16v36z" fill="#2c1a11" stroke="#c7933b" stroke-width="2"/>
+      <path d="M56 58V28c0-10 8-16 18-16h32c10 0 18 6 18 16v30z" fill="#140b06" stroke="#7c5024" stroke-width="2"/>
+      <path d="M84 54c-10 0-16-8-12-18 3 4 6 4 7 0 2-7 8-12 12-18 6 8 11 15 9 24-1 8-7 12-16 12z" fill="#ef4444"/>
+      <path d="M88 54c-6 0-9-5-6-11 2 2 4 2 5 0 2-4 5-7 7-11 3 5 5 10 4 15-1 5-4 7-10 7z" fill="#fde047"/>
+      <rect x="24" y="38" width="22" height="12" rx="3" fill="#475569" stroke="#cbd5e1" stroke-width="1.5"/>
+      <path d="M22 36h26l-4 6H26z" fill="#64748b"/>
+      <circle cx="144" cy="44" r="10" fill="#1e293b" stroke="#94a3b8" stroke-width="1.8"/>
+      <path d="M138 40c4-3 8-3 12 0" stroke="#4ade80" stroke-width="2.5" stroke-linecap="round"/>
+    </svg>
+  `;
 }

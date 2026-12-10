@@ -11,11 +11,12 @@ import {
   quatRotateVec3,
 } from '../../webgl/math3d';
 
-test('6 starting dice have 36 starter faces split 2 ruby / 2 sapphire / 2 emerald / 0 topaz per die with rank-1 shield pips', () => {
+test('6 starting dice have 6 colorless silver rank-1 shield faces and 10/10/10 R/B/G colored faces (0 topaz)', () => {
   const diceA = createStartingDice(() => 0.1);
   const diceB = createStartingDice(() => 0.9);
   assert.equal(diceA.length, 6);
 
+  let shieldCount = 0;
   const globalSuitCounts: Record<SuitColor, number> = {
     ruby: 0,
     sapphire: 0,
@@ -28,30 +29,32 @@ test('6 starting dice have 36 starter faces split 2 ruby / 2 sapphire / 2 emeral
     const ranks = die.faces.map((f) => f.ranks[0]).sort((a, b) => a - b);
     assert.deepEqual(ranks, [1, 2, 3, 4, 5, 6]);
 
-    const localSuits: Record<SuitColor, number> = { ruby: 0, sapphire: 0, emerald: 0, topaz: 0 };
     for (const face of die.faces) {
       assert.equal(face.isStarter, true);
-      assert.equal(face.suits.length, 1);
-      localSuits[face.suits[0]] += 1;
-      globalSuitCounts[face.suits[0]] += 1;
       if (face.ranks[0] === 1) {
         assert.equal(face.isShieldPips, true);
+        assert.equal(face.suitKind, 'none');
+        assert.deepEqual(face.suits, []);
+        shieldCount += 1;
       } else {
         assert.ok(!face.isShieldPips);
+        assert.equal(face.suitKind, 'single');
+        assert.equal(face.suits.length, 1);
+        globalSuitCounts[face.suits[0]] += 1;
       }
     }
-    assert.deepEqual(localSuits, { ruby: 2, sapphire: 2, emerald: 2, topaz: 0 });
   }
 
+  assert.equal(shieldCount, 6);
   assert.deepEqual(globalSuitCounts, {
-    ruby: 12,
-    sapphire: 12,
-    emerald: 12,
+    ruby: 10,
+    sapphire: 10,
+    emerald: 10,
     topaz: 0,
   });
 
-  const suitsA = diceA.flatMap((d) => d.faces.map((f) => f.suits[0])).join(',');
-  const suitsB = diceB.flatMap((d) => d.faces.map((f) => f.suits[0])).join(',');
+  const suitsA = diceA.flatMap((d) => d.faces.map((f) => f.suits[0] ?? 'silver')).join(',');
+  const suitsB = diceB.flatMap((d) => d.faces.map((f) => f.suits[0] ?? 'silver')).join(',');
   assert.notEqual(suitsA, suitsB);
 });
 

@@ -1,4 +1,4 @@
-import { generateShopConsumableOffers, createConsumableInstance } from './catalog/consumables.js';
+import { createConsumableInstance, generateShopConsumableOffers } from './catalog/consumables.js';
 import { EQUIPMENT_CATALOG, generateShopEquipmentOffers } from './catalog/equipment.js';
 import { generateRandomEvent } from './catalog/events.js';
 import { generateFaceRewardChoices } from './catalog/faces.js';
@@ -10,11 +10,13 @@ import {
   BOSS_SKIP_EQUIP_GOLD,
   MAX_EQUIPMENT_SLOTS,
   MAX_STAGES,
+  POKER_HAND_ORDER,
   SAVE_STORAGE_KEY,
   SAVE_VERSION,
   STAGES_PER_ACT,
   STARTING_GOLD,
   STARTING_HP,
+  createInitialHandLevels,
   createStartingDice,
 } from './constants.js';
 import {
@@ -28,9 +30,24 @@ import {
           
                 
                 
+                
               
            
                  
+
+export const REST_GRIND_COST = 30;
+export const REST_FORGE_COST = 35;
+
+export function getSkillTomePrice(handType               )         {
+  const highHands                  = [
+    'straight',
+    'full_house',
+    'four_of_a_kind',
+    'straight_flush',
+    'five_of_a_kind',
+  ];
+  return highHands.includes(handType) ? 50 : 35;
+}
 
 export function getActForStage(stage        )            {
   if (stage <= STAGES_PER_ACT) return 1;
@@ -65,20 +82,69 @@ function pickOptionFromPool   (pool     , rng              )    {
   return pool[idx];
 }
 
-function generateMiddleColumnOptions(
+const LANE_SUBSETS_2_TO_4                      = [
+  [0, 1],
+  [0, 2],
+  [0, 3],
+  [1, 2],
+  [1, 3],
+  [2, 3],
+  [0, 1, 2],
+  [0, 1, 3],
+  [0, 2, 3],
+  [1, 2, 3],
+  [0, 1, 2, 3],
+];
+
+function areLaneSetsMutuallyAdjacent(prevLanes          , nextLanes          )          {
+  for (const u of prevLanes) {
+    if (!nextLanes.some((v) => Math.abs(v - u) <= 1)) return false;
+  }
+  for (const v of nextLanes) {
+    if (!prevLanes.some((u) => Math.abs(v - u) <= 1)) return false;
+  }
+  return true;
+}
+
+function pickCompatibleLanes(
+  desiredCount        ,
+  minCount        ,
+  prevLanes                 ,
+  rng              ,
+)                    {
+  const candidates = LANE_SUBSETS_2_TO_4.filter(
+    (s) => s.length >= minCount && (!prevLanes || areLaneSetsMutuallyAdjacent(prevLanes, s)),
+  );
+  const exactCount = candidates.filter((s) => s.length === desiredCount);
+  if (exactCount.length > 0) return pickOptionFromPool(exactCount, rng);
+  if (candidates.length > 0) return pickOptionFromPool(candidates, rng);
+  return [0, 1, 2];
+}
+
+function generateColumnNodes(
   nextStage        ,
   col        ,
   includeShop         ,
   includeRest         ,
   allowElite         ,
+  prevLanes                 ,
   rng              ,
+  forcedCount         ,
 )               {
-  const picked                  = ['combat'];
+  const reqCount = (includeShop ? 1 : 0) + (includeRest ? 1 : 0);
+  const minCount = Math.max(2, reqCount);
+  const baseCount = forcedCount ?? (2 + Math.floor(rng() * 3));
+  const desiredCount = Math.max(minCount, Math.min(4, baseCount));
+  const lanes = pickCompatibleLanes(desiredCount, minCount, prevLanes, rng);
+  const count = lanes.length;
+
+  const picked                  = [];
   if (includeShop) picked.push('shop');
   if (includeRest) picked.push('rest');
+  if (picked.length < count) picked.push('combat');
 
   const fillPool                  = allowElite ? ['combat', 'elite', 'event'] : ['combat', 'event'];
-  while (picked.length < 3) {
+  while (picked.length < count) {
     const available = fillPool.filter(
       (candidate) =>
         !picked.includes(candidate) ||
@@ -89,16 +155,18 @@ function generateMiddleColumnOptions(
   }
 
   for (let i = picked.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(rng() * (i + 1));
+    const raw = Math.floor(rng() * (i + 1));
+    const j = Math.max(0, Math.min(i, raw));
     [picked[i], picked[j]] = [picked[j], picked[i]];
   }
 
-  return picked.map((type, laneIdx) => {
+  return picked.map((type, idx) => {
+    const lane = lanes[idx];
     const mod = type === 'elite' ? rollStageModifier('elite', rng) : null;
     return {
-      id: `route_${nextStage}_${col}_${laneIdx}_${type}`,
+      id: `route_${nextStage}_${col}_${lane}_${type}`,
       stage: nextStage,
-      lane: laneIdx             ,
+      lane,
       type,
       titleKey: `route.${type}.title`,
       descKey: `route.${type}.desc`,
@@ -113,10 +181,8 @@ export function generateActMap(
   startStage        ,
   rng               = Math.random,
 )         {
-  const nodes               = [];
   const stageColumns                 = [];
 
-  // Plan 1-2 Shops and 1-2 Rest Bases per 10-stage Act (non-consecutive)
   const shopCount = rng() < 0.5 ? 1 : 2;
   const restCount = rng() < 0.5 ? 1 : 2;
 
@@ -139,7 +205,7 @@ export function generateActMap(
     const stage = startStage + col;
     if (col === 0 && startStage === 1) {
       const startNode             = {
-        id: `map_s1_start`,
+        id: 'map_s1_start',
         stage: 1,
         lane: 1,
         type: 'combat',
@@ -148,7 +214,18 @@ export function generateActMap(
         nextIds: [],
       };
       stageColumns.push([startNode]);
-      nodes.push(startNode);
+    } else if (col === 0 && startStage > 1) {
+      const entryNodes = generateColumnNodes(
+        stage,
+        0,
+        false,
+        false,
+        true,
+        null,
+        rng,
+        2 + Math.floor(rng() * 2),
+      );
+      stageColumns.push(entryNodes);
     } else if (col === STAGES_PER_ACT - 1) {
       const bossMod = rollStageModifier('boss', rng);
       const bossNode             = {
@@ -162,29 +239,93 @@ export function generateActMap(
         stageModifierId: bossMod.id,
       };
       stageColumns.push([bossNode]);
-      nodes.push(bossNode);
     } else {
       const allowElite = startStage === 1 ? col >= 2 : true;
-      const colNodes = generateMiddleColumnOptions(
+      const prevLanes =
+        startStage === 1 && col === 1 ? null : stageColumns[col - 1].map((n) => n.lane);
+      const colNodes = generateColumnNodes(
         stage,
         col,
         shopCols.has(col),
         restCols.has(col),
         allowElite,
+        prevLanes,
         rng,
       );
       stageColumns.push(colNodes);
-      nodes.push(...colNodes);
     }
   }
 
+  // Build Slay-the-Spire style non-crossing adjacent-lane DAG edges
   for (let col = 0; col < STAGES_PER_ACT - 1; col += 1) {
-    const nextIds = stageColumns[col + 1].map((n) => n.id);
-    for (const n of stageColumns[col]) {
-      n.nextIds = [...nextIds];
+    const currCol = stageColumns[col];
+    const nextCol = stageColumns[col + 1];
+
+    if (col === 0 && startStage === 1) {
+      currCol[0].nextIds = nextCol.map((n) => n.id);
+      continue;
+    }
+    if (col === STAGES_PER_ACT - 2) {
+      const bossId = nextCol[0].id;
+      for (const u of currCol) {
+        u.nextIds = [bossId];
+      }
+      continue;
+    }
+
+    const incomingCount = new Map                ();
+    nextCol.forEach((v) => incomingCount.set(v.id, 0));
+
+    // Precompute max adjacent index allowed for later parents so we don't cross/starve them
+    const maxAdjForSuffix = new Array        (currCol.length).fill(nextCol.length - 1);
+    for (let uIdx = currCol.length - 1; uIdx >= 0; uIdx -= 1) {
+      const u = currCol[uIdx];
+      let maxV = 0;
+      for (let vIdx = 0; vIdx < nextCol.length; vIdx += 1) {
+        if (Math.abs(nextCol[vIdx].lane - u.lane) <= 1) maxV = vIdx;
+      }
+      maxAdjForSuffix[uIdx] =
+        uIdx === currCol.length - 1 ? maxV : Math.min(maxV, maxAdjForSuffix[uIdx + 1]);
+    }
+
+    let minNextIdx = 0;
+    for (let uIdx = 0; uIdx < currCol.length; uIdx += 1) {
+      const u = currCol[uIdx];
+      const nextParentCap = uIdx + 1 < currCol.length ? maxAdjForSuffix[uIdx + 1] : nextCol.length - 1;
+      const adjacent = nextCol
+        .map((v, vIdx) => ({ v, vIdx, dist: Math.abs(v.lane - u.lane) }))
+        .filter((c) => c.dist <= 1)
+        .sort((a, b) => a.vIdx - b.vIdx);
+
+      const nonCrossing = adjacent.filter((c) => c.vIdx >= minNextIdx && c.vIdx <= nextParentCap);
+      const safeFloor = adjacent.filter((c) => c.vIdx >= minNextIdx);
+      const validPool = nonCrossing.length > 0 ? nonCrossing : safeFloor.length > 0 ? safeFloor : [adjacent[0]];
+
+      const wantTwo = validPool.length >= 2 && rng() < 0.55;
+      const chosen = wantTwo ? validPool.slice(0, 2) : [validPool[0]];
+      u.nextIds = chosen.map((c) => c.v.id);
+      for (const c of chosen) {
+        incomingCount.set(c.v.id, (incomingCount.get(c.v.id) ?? 0) + 1);
+      }
+      minNextIdx = Math.max(minNextIdx, chosen[chosen.length - 1].vIdx);
+    }
+
+    for (let vIdx = 0; vIdx < nextCol.length; vIdx += 1) {
+      const v = nextCol[vIdx];
+      if ((incomingCount.get(v.id) ?? 0) > 0) continue;
+      // Only consider adjacent parents (|u.lane - v.lane| <= 1)
+      const adjParents = currCol.filter((u) => Math.abs(u.lane - v.lane) <= 1);
+      const bestParent = adjParents.sort(
+        (a, b) => Math.abs(a.lane - v.lane) - Math.abs(b.lane - v.lane) || a.nextIds.length - b.nextIds.length,
+      )[0];
+      if (bestParent && !bestParent.nextIds.includes(v.id)) {
+        bestParent.nextIds.push(v.id);
+        incomingCount.set(v.id, 1);
+      }
     }
   }
 
+  const nodes = stageColumns.flat();
   return {
     act,
     startStage,
@@ -218,6 +359,7 @@ export function createNewRun(seed = Date.now(), rng               = Math.random)
     equipment: [],
     consumables: [],
     scalingBonuses: {},
+    handLevels: createInitialHandLevels(),
     combat: null,
     faceRewards: [],
     faceRewardPickCount: 1,
@@ -498,10 +640,21 @@ function buildRouteStateForNextStage(
     actMap = generateActMap(nextAct, nextStage, rng);
   }
 
-  const stageNodes = actMap.nodes.filter((n) => n.stage === nextStage);
+  let candidateNodes               = [];
+  if (actMap.currentNodeId) {
+    const currNode = actMap.nodes.find((n) => n.id === actMap .currentNodeId);
+    if (currNode && currNode.nextIds.length > 0) {
+      const nextSet = new Set(currNode.nextIds);
+      candidateNodes = actMap.nodes.filter((n) => nextSet.has(n.id));
+    }
+  }
+  if (candidateNodes.length === 0) {
+    candidateNodes = actMap.nodes.filter((n) => n.stage === nextStage);
+  }
+
   const routes                =
-    stageNodes.length > 0
-      ? stageNodes.map((n) => ({
+    candidateNodes.length > 0
+      ? candidateNodes.map((n) => ({
           id: n.id,
           type: n.type,
           titleKey: n.titleKey,
@@ -537,7 +690,6 @@ export function finishCustomizationAndRollRoutes(
 }
 
 export function generateRouteOptions(nextStage        , rng               = Math.random)                {
-  // Stages 10, 20, 30 (and every 10th in endless) are Boss fights
   if (nextStage % STAGES_PER_ACT === 0) {
     const bossMod = rollStageModifier('boss', rng);
     return [
@@ -651,6 +803,16 @@ export function advanceAfterNonCombatNode(run          , rng               = Mat
 }
 
 // === SHOP ===
+function generateShopTomeOffers(rng              )                  {
+  const pool = [...POKER_HAND_ORDER];
+  for (let i = pool.length - 1; i > 0; i -= 1) {
+    const raw = Math.floor(rng() * (i + 1));
+    const j = Math.max(0, Math.min(i, raw));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  return pool.slice(0, 2);
+}
+
 function openShopState(run          , rng              )           {
   const ownedIds = run.equipment.map((e) => e.id);
   const freeRerolls = run.equipment.reduce((acc, eq) => acc + (eq.effects.freeShopRerollPerShop ?? 0), 0);
@@ -660,6 +822,7 @@ function openShopState(run          , rng              )           {
     shop: {
       equipmentOffers: generateShopEquipmentOffers(ownedIds, run.act, 'shop', 3, rng),
       consumableOffers: generateShopConsumableOffers(run.act, 'shop', 3, rng),
+      tomeOffers: generateShopTomeOffers(rng),
       rerollCost: 15,
       freeRerollsRemaining: freeRerolls,
     },
@@ -680,6 +843,7 @@ export function rerollShop(run          , rng               = Math.random)      
     shop: {
       equipmentOffers: generateShopEquipmentOffers(ownedIds, run.act, 'shop', 3, rng),
       consumableOffers: generateShopConsumableOffers(run.act, 'shop', 3, rng),
+      tomeOffers: generateShopTomeOffers(rng),
       rerollCost: isFree ? run.shop.rerollCost : run.shop.rerollCost + 10,
       freeRerollsRemaining: Math.max(0, run.shop.freeRerollsRemaining - 1),
     },
@@ -750,6 +914,31 @@ export function buyShopConsumable(run          , offerIndex        )           {
   };
 }
 
+export function buyShopSkillTome(run          , offerIndex        )           {
+  if (!run.shop) return run;
+  const handType = run.shop.tomeOffers[offerIndex];
+  if (!handType) return run;
+  const price = getSkillTomePrice(handType);
+  if (run.gold < price) return run;
+
+  const nextTomes = [...run.shop.tomeOffers];
+  nextTomes[offerIndex] = null;
+
+  return {
+    ...run,
+    gold: run.gold - price,
+    handLevels: {
+      ...run.handLevels,
+      [handType]: (run.handLevels[handType] ?? 1) + 1,
+    },
+    stats: { ...run.stats, goldSpent: run.stats.goldSpent + price },
+    shop: {
+      ...run.shop,
+      tomeOffers: nextTomes,
+    },
+  };
+}
+
 export function canSellEquipment(run          , equipmentId        )          {
   const target = run.equipment.find((e) => e.id === equipmentId);
   if (!target) return false;
@@ -793,7 +982,7 @@ export function sellConsumable(run          , instanceId        )           {
                                                       
 
 export function useRestOption(run          , optionId              )           {
-  const costs                               = { light: 20, deep: 45, feast: 65 };
+  const costs                               = { light: 20, deep: 45, feast: 55 };
   const cost = costs[optionId];
   if (run.gold < cost) return run;
 
@@ -809,10 +998,72 @@ export function useRestOption(run          , optionId              )           {
     nextRun = applyHeal(nextRun, Math.round(nextRun.maxHp * 0.75)).run;
   } else {
     nextRun = { ...nextRun, maxHp: nextRun.maxHp + 12 };
-    nextRun = applyHeal(nextRun, Math.round(nextRun.maxHp * 0.35)).run;
+    nextRun = applyHeal(nextRun, Math.round(nextRun.maxHp * 0.5)).run;
   }
 
   return nextRun;
+}
+
+export function upgradeSkillAtRest(run          , handType               )           {
+  if (run.phase !== 'rest' || run.gold < REST_GRIND_COST) return run;
+  return {
+    ...run,
+    gold: run.gold - REST_GRIND_COST,
+    handLevels: {
+      ...run.handLevels,
+      [handType]: (run.handLevels[handType] ?? 1) + 1,
+    },
+    stats: { ...run.stats, goldSpent: run.stats.goldSpent + REST_GRIND_COST },
+  };
+}
+
+export function forgeStarterFaceAtRest(
+  run          ,
+  dieIndex        ,
+  faceIndex        ,
+  target                                            ,
+)           {
+  if (run.phase !== 'rest' || run.gold < REST_FORGE_COST) return run;
+  const die = run.dice[dieIndex];
+  if (!die) return run;
+  const face = die.faces[faceIndex];
+  if (!face || !face.isStarter) return run;
+
+  const rank = face.ranks[0];
+  const updatedFace          =
+    target === 'shield'
+      ? {
+          ...face,
+          templateId: `starter_${rank}_shield`,
+          isShieldPips: true,
+          nameKey: 'face.starter_shield.name',
+          descKey: 'face.starter_shield.desc',
+          suits: [],
+          suitKind: 'none',
+        }
+      : {
+          ...face,
+          templateId: `starter_${rank}_${target}`,
+          isShieldPips: false,
+          nameKey: 'face.starter.name',
+          descKey: 'face.starter.desc',
+          suits: [target],
+          suitKind: 'single',
+        };
+
+  const nextFaces = die.faces.map((f, idx) => (idx === faceIndex ? updatedFace : f))                    ;
+  const nextDice = run.dice.map((d, idx) => (idx === dieIndex ? { ...d, faces: nextFaces } : d));
+
+  return {
+    ...run,
+    gold: run.gold - REST_FORGE_COST,
+    dice: nextDice,
+    stats: {
+      ...run.stats,
+      goldSpent: run.stats.goldSpent + REST_FORGE_COST,
+      facesCustomized: run.stats.facesCustomized + 1,
+    },
+  };
 }
 
 // === EVENTS ===

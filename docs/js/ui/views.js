@@ -3,8 +3,12 @@ import {
   ALL_RANKS,
   ALL_SUITS,
   COMBO_STEP_BY_HAND,
+  HAND_LEVEL_DAMAGE_STEP,
+  MAX_CHARGE_HOLD_DICE,
   MAX_EQUIPMENT_SLOTS,
   MAX_STAGES,
+  POKER_HAND_ORDER,
+  POKER_HANDS,
   STAGES_PER_ACT,
 } from '../engine/constants.js';
 import { getStageModifier } from '../engine/catalog/modifiers.js';
@@ -16,7 +20,14 @@ import {
   isRerollDisabled,
   previewSelectedHand,
 } from '../engine/combat.js';
-import { canSellEquipment, getMaxConsumableSlots,                   } from '../engine/runState.js';
+import {
+  REST_FORGE_COST,
+  REST_GRIND_COST,
+  canSellEquipment,
+  getMaxConsumableSlots,
+  getSkillTomePrice,
+                    
+} from '../engine/runState.js';
              
                  
                  
@@ -33,7 +44,12 @@ import { canSellEquipment, getMaxConsumableSlots,                   } from '../e
 import { renderFaceToDataUrl } from '../webgl/faceTexture.js';
 import { renderEnemySvg } from './enemySvg.js';
 import { escapeHtml, getLocale, t } from './i18n.js';
-import { renderItemIconSvg } from './itemIcons.js';
+import {
+  renderIntentIconSvg,
+  renderItemIconSvg,
+  renderRestHearthSvg,
+  renderShopSceneSvg,
+} from './itemIcons.js';
 
 const ELEM_ICON                                             = {
   fire: '🔥',
@@ -154,7 +170,7 @@ export function renderTopHudHtml(run          , muted         , showFsHighlight 
     <div class="hud-group">
       <div class="hud-stat" title="${escapeHtml(actTitle)}"><span>🏰</span><span>${escapeHtml(stageLabel)}</span></div>
       <div class="hud-stat hud-hp-stat" style="color:#fee2e2;border-color:rgba(248,113,113,0.55);background:linear-gradient(90deg, rgba(185,28,28,0.72) ${hpPct}%, rgba(15,9,5,0.72) ${hpPct}%)"><span>♥</span><span>${run.hp}/${run.maxHp}</span></div>
-      ${run.shield > 0 ? `<div class="hud-stat hud-shield-stat" style="color:#93c5fd"><span>🛡</span><span>${run.shield}</span></div>` : ''}
+      ${run.shield > 0 ? `<div class="hud-stat hud-shield-stat" style="color:#e2e8f0"><span>🛡</span><span>${run.shield}</span></div>` : ''}
       <div class="hud-stat hud-reroll-stat" title="${escapeHtml(t('common.rerolls'))}"><span>🎲</span><span>${run.rerollsLeft}/${maxRerolls}</span></div>
       <div class="hud-stat" style="color:#fde047"><span>🪙</span><span>${run.gold}g</span></div>
     </div>
@@ -163,7 +179,8 @@ export function renderTopHudHtml(run          , muted         , showFsHighlight 
       <div class="hud-slots" title="${escapeHtml(t('common.cons_slots', { count: run.consumables.length, max: maxCons }))}">${consHtml}</div>
     </div>
     <div class="hud-group">
-      <button class="hud-legend" data-action="help" title="${escapeHtml(t('elem.legend'))}">🔥🌿💧✨<span class="hud-legend-text"> · ×1.25 / ×1.4</span></button>
+      <button class="hud-legend" data-action="open-elements" title="${escapeHtml(t('elem.legend'))}">🔥🌿💧✨</button>
+      <button class="ghost-btn" data-action="open-combos" title="${escapeHtml(t('hud.combos_btn'))}">📜 <span class="hud-deck-full">${escapeHtml(t('hud.combos_btn'))}</span></button>
       <button class="ghost-btn" data-action="open-deck">🎲 <span class="hud-deck-full">${escapeHtml(t('common.deck_view'))}</span><span class="hud-deck-short">${escapeHtml(t('common.deck_short'))}</span></button>
       <button class="ghost-btn" data-action="lang" aria-label="Switch Language">${langLabel}</button>
       <button class="ghost-btn" data-action="mute" aria-label="Toggle Sound">${muted ? '🔇' : '🔊'}</button>
@@ -172,21 +189,37 @@ export function renderTopHudHtml(run          , muted         , showFsHighlight 
   `;
 }
 
-function formatIntent(intent             , attackBonus        , weakTurns        )         {
+function formatIntentBadgeHtml(intent             , attackBonus        , weakTurns        , stunned         )         {
+  if (stunned) {
+    return `<span class="intent-badge defend" title="${escapeHtml(t('combat.stun_badge'))}">💫 <span>0</span></span>`;
+  }
   const weakFactor = weakTurns > 0 ? 0.75 : 1;
   const atkVal = Math.max(1, Math.round((intent.value + attackBonus) * weakFactor));
-  if (intent.type === 'attack') return `⚔ ${t('combat.intent.attack', { val: atkVal })}`;
+  if (intent.type === 'attack') {
+    const label = t('combat.intent.attack', { val: atkVal });
+    return `<span class="intent-badge" title="${escapeHtml(label)}">${renderIntentIconSvg('attack')}<span>${atkVal}</span></span>`;
+  }
   if (intent.type === 'multi_attack') {
-    return `⚔ ${t('combat.intent.multi_attack', { val: atkVal, hits: intent.hits ?? 2 })}`;
+    const hits = intent.hits ?? 2;
+    const label = t('combat.intent.multi_attack', { val: atkVal, hits });
+    return `<span class="intent-badge" title="${escapeHtml(label)}">${renderIntentIconSvg('multi_attack')}<span>${atkVal}×${hits}</span></span>`;
   }
   if (intent.type === 'shield') {
-    return `🛡 ${t('combat.intent.shield', { shield: intent.shieldValue ?? 10 })}`;
+    const sh = intent.shieldValue ?? 10;
+    const label = t('combat.intent.shield', { shield: sh });
+    return `<span class="intent-badge defend" title="${escapeHtml(label)}">${renderIntentIconSvg('shield')}<span>+${sh}</span></span>`;
   }
   if (intent.type === 'damage_reduction') {
-    return `🛡 ${t('combat.intent.damage_reduction', { pct: Math.round((intent.damageReductionPct ?? 0.35) * 100) })}`;
+    const pct = Math.round((intent.damageReductionPct ?? 0.35) * 100);
+    const label = t('combat.intent.damage_reduction', { pct });
+    return `<span class="intent-badge defend" title="${escapeHtml(label)}">${renderIntentIconSvg('damage_reduction')}<span>-${pct}%</span></span>`;
   }
-  if (intent.type === 'buff_attack') return `💪 ${t('combat.intent.buff_attack', { val: intent.value })}`;
-  return `🕯 ${t('combat.intent.summon_totem')}`;
+  if (intent.type === 'buff_attack') {
+    const label = t('combat.intent.buff_attack', { val: intent.value });
+    return `<span class="intent-badge buff" title="${escapeHtml(label)}">${renderIntentIconSvg('buff_attack')}<span>+${intent.value}</span></span>`;
+  }
+  const label = t('combat.intent.summon_totem');
+  return `<span class="intent-badge summon" title="${escapeHtml(label)}">${renderIntentIconSvg('summon_totem')}<span>🗿</span></span>`;
 }
 
 export function renderCombatShellHtml()         {
@@ -202,7 +235,11 @@ export function renderCombatShellHtml()         {
   `;
 }
 
-export function updateCombatPanelsHtml(run          , selectedEnemyId               ) {
+export function updateCombatPanelsHtml(
+  run          ,
+  selectedEnemyId               ,
+  altHandMenuOpen = false,
+) {
   const combat = run.combat ;
   const livingEnemies = combat.enemies.filter((e) => e.hp > 0);
   const effectiveTargetId =
@@ -214,7 +251,11 @@ export function updateCombatPanelsHtml(run          , selectedEnemyId           
   const arenaHtml = combat.enemies
     .map((enemy) => {
       const isDead = enemy.hp <= 0;
-      const isTargeted = !isDead && (handPreview?.best.isAoe || enemy.id === effectiveTargetId);
+      const isTargeted =
+        !isDead &&
+        (handPreview?.best.isAoe ||
+          handPreview?.best.isSplitAoeThenRandom ||
+          enemy.id === effectiveTargetId);
       const dmgPreview = targetPreviewMap.get(enemy.id);
       const hpPct = Math.max(0, Math.min(100, (enemy.hp / enemy.maxHp) * 100));
 
@@ -238,7 +279,7 @@ export function updateCombatPanelsHtml(run          , selectedEnemyId           
             <div class="enemy-hp-text">${enemy.hp} / ${enemy.maxHp} ${enemy.shield > 0 ? `(🛡${enemy.shield})` : ''}</div>
           </div>
           <div class="enemy-footer">
-            <span class="intent-badge">${enemy.stunned ? `💫 ${escapeHtml(t('combat.stun_badge'))}` : escapeHtml(formatIntent(enemy.intent, enemy.attackBonus, enemy.weakTurns))}</span>
+            ${formatIntentBadgeHtml(enemy.intent, enemy.attackBonus, enemy.weakTurns, enemy.stunned)}
             <div style="display:flex;gap:0.2em">
               ${enemy.attackBonus > 0 ? `<span class="tier-badge tier-4">+${enemy.attackBonus}⚔</span>` : ''}
               ${enemy.damageReductionTurns > 0 ? `<span class="tier-badge tier-2">${escapeHtml(t('combat.dr_badge', { pct: Math.round((enemy.damageReductionPct || 0.35) * 100) }))}</span>` : ''}
@@ -266,6 +307,7 @@ export function updateCombatPanelsHtml(run          , selectedEnemyId           
       <div class="player-hp-text">♥ ${escapeHtml(t('combat.player_hp_label'))} ${run.hp} / ${run.maxHp}</div>
     </div>
     ${run.shield > 0 ? `<span class="player-shield-pill">🛡 ${run.shield}</span>` : ''}
+    ${combat.chargedNextHand ? `<span class="charge-pill">${escapeHtml(t('combat.charge_active'))}</span>` : ''}
     ${
       stageMod
         ? `<span class="stage-mod-pill" title="${escapeHtml(t(stageMod.descKey))}">☠ ${escapeHtml(t('combat.stage_mod_prefix'))}${escapeHtml(t(stageMod.nameKey))}</span>`
@@ -300,41 +342,49 @@ export function updateCombatPanelsHtml(run          , selectedEnemyId           
   const rerollLocked = isRerollDisabled(run);
   const selectedCount = combat.selectedDiceIndices.length;
   const canReroll = !rerollLocked && run.rerollsLeft > 0 && selectedCount >= 1 && selectedCount <= 5;
+  const canCharge = selectedCount <= MAX_CHARGE_HOLD_DICE;
   const canPlay = selectedCount >= 1 && selectedCount <= maxDice;
 
-  let previewInner = `<div style="font-size:0.86em;font-weight:700;color:var(--ink-mid)">${escapeHtml(t('combat.hold_hint', { max: maxDice }))}</div>`;
+  let previewInner = `<div style="font-size:0.8em;font-weight:700;color:var(--ink-mid);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(t('combat.hold_hint', { max: maxDice }))}</div>`;
   if (handPreview) {
     const b = handPreview.best;
+    const lv = run.handLevels?.[b.handType] ?? 1;
     const countered = b.targetPreviews.find((p) => p.isCountered);
-    const altsHtml =
-      handPreview.alternatives.length > 1
-        ? `<div class="alt-hand-row">
-             <span style="font-weight:700;color:var(--ink-mid)">${escapeHtml(t('combat.alternatives'))}</span>
+    const hasAlts = handPreview.alternatives.length > 1;
+    const popoverHtml =
+      hasAlts && altHandMenuOpen
+        ? `<div class="alt-hand-popover">
              ${handPreview.alternatives
-               .slice(0, 4)
+               .slice(0, 6)
                .map(
-                 (alt) => `<button class="alt-chip ${b.handType === alt.handType ? 'active' : ''}" data-alt-hand="${alt.handType}">${escapeHtml(t(`hand.${alt.handType}`))} (${alt.totalEffectiveDamage})</button>`,
+                 (alt) => `<button class="alt-chip ${b.handType === alt.handType ? 'active' : ''}" data-alt-hand="${alt.handType}">${escapeHtml(t(`hand.${alt.handType}`))} (⚔${alt.totalEffectiveDamage})</button>`,
                )
                .join('')}
            </div>`
         : '';
 
+    const scopeLabel = b.isSplitAoeThenRandom
+      ? t('combat.preview_split_fh')
+      : b.isAoe
+        ? t('combat.preview_aoe')
+        : t('combat.preview_single');
+
     previewInner = `
       <div class="hand-preview-main">
-        <span class="hand-title">${escapeHtml(t(`hand.${b.handType}`))}</span>
-        <span class="hand-pattern-tag">(${escapeHtml(t(`hand.pattern.${b.handType}`))})</span>
+        <span class="hand-title">${escapeHtml(t(`hand.${b.handType}`))}${lv > 1 ? ` <small style="color:#b45309">Lv.${lv}</small>` : ''}</span>
         ${b.comboMult > 1 ? `<span class="combo-pill active-combo">🔥 ${escapeHtml(t('combat.combo_badge', { streak: b.comboStreakApplied, mult: b.comboMult }))}</span>` : ''}
         ${b.elemComboMult > 1 && b.elemComboElement ? `<span class="elem-combo-pill active-combo elem-${b.elemComboElement}">${ELEM_ICON[b.elemComboElement]} ${escapeHtml(t('combat.elem_combo_badge', { streak: b.elemComboStreakApplied, mult: b.elemComboMult }))}</span>` : ''}
-        <span class="preview-stat dmg">⚔ ${escapeHtml(t('combat.preview_damage', { dmg: b.totalEffectiveDamage }))}</span>
-        <span class="preview-stat">${escapeHtml(b.isAoe ? t('combat.preview_aoe') : t('combat.preview_single'))}</span>
+        <span class="preview-stat dmg">${escapeHtml(t('combat.preview_damage', { dmg: b.totalEffectiveDamage }))}</span>
+        <span class="preview-stat">${escapeHtml(scopeLabel)}</span>
         ${b.isPiercing ? `<span class="preview-stat">${escapeHtml(t('combat.preview_pierce'))}</span>` : ''}
         ${b.attackElements.map((el) => `<span class="elem-pill elem-${el}">${ELEM_ICON[el]} ${escapeHtml(t(`elem.${el}`))}</span>`).join('')}
         ${countered ? `<span class="preview-stat crit">⚡ ${escapeHtml(t('elem.counter_hit', { mult: countered.counterMult }))}</span>` : ''}
-        ${b.shieldGain > 0 ? `<span class="preview-stat shield">🛡 ${escapeHtml(t('combat.preview_shield', { val: b.shieldGain }))}</span>` : ''}
-        ${b.healGain > 0 ? `<span class="preview-stat heal">♥ ${escapeHtml(t('combat.preview_heal', { val: b.healGain }))}</span>` : ''}
+        ${b.shieldGain > 0 ? `<span class="preview-stat shield">${escapeHtml(t('combat.preview_shield', { val: b.shieldGain }))}</span>` : ''}
+        ${b.healGain > 0 ? `<span class="preview-stat heal">${escapeHtml(t('combat.preview_heal', { val: b.healGain }))}</span>` : ''}
         ${b.selfDamage > 0 ? `<span class="preview-stat" style="background:#fee2e2;color:#991b1b">⚠ ${escapeHtml(t('combat.preview_self_dmg', { val: b.selfDamage }))}</span>` : ''}
       </div>
-      ${altsHtml}
+      ${hasAlts ? `<button class="alt-toggle-btn ${altHandMenuOpen ? 'open' : ''}" data-action="toggle-alt-hands">⇄ ${escapeHtml(t('combat.alternatives'))}</button>` : ''}
+      ${popoverHtml}
     `;
   }
 
@@ -343,6 +393,9 @@ export function updateCombatPanelsHtml(run          , selectedEnemyId           
     <div class="wood-panel combat-actions-box">
       <button class="ghost-btn" data-action="reroll-selected" ${!canReroll ? 'disabled' : ''}>
         ${rerollLocked ? `🔒 ${escapeHtml(t('combat.reroll_locked'))}` : `🎲 ${escapeHtml(t('combat.reroll_selected', { left: run.rerollsLeft }))}`}
+      </button>
+      <button class="charge-btn" data-action="charge-hold" ${!canCharge ? 'disabled' : ''}>
+        ⚡ ${escapeHtml(t('combat.charge_hold', { count: selectedCount }))}
       </button>
       <button class="crimson-btn" data-action="play-hand" ${!canPlay ? 'disabled' : ''}>
         ⚔ ${escapeHtml(t('combat.play_hand', { count: selectedCount, max: maxDice }))}
@@ -379,13 +432,19 @@ export function renderFaceRewardHtml(
         ${choices
           .map((face) => {
             const isPicked = pickedIds.includes(face.id);
+            const suitDisplay =
+              face.suits.length === 0
+                ? escapeHtml(t('suit.silver').slice(0, 2))
+                : face.suits.length === 4
+                  ? '🌈'
+                  : face.suits.map((s) => escapeHtml(t(`suit.${s}`).slice(0, 2))).join('/');
             return `
           <div class="parchment-panel choice-card ${isPicked ? 'picked' : ''}">
             <div style="display:flex;flex-direction:column;gap:0.4em">
               <div style="display:flex;justify-content:space-between;align-items:center">
                 <span class="tier-badge tier-${face.tier}">${escapeHtml(t(`common.tier_name_${face.tier}`))}</span>
                 <span style="font-size:0.76em;font-weight:700;color:var(--ink-mid)">
-                  ${face.suits.length === 4 ? '🌈' : face.suits.map((s) => escapeHtml(t(`suit.${s}`).slice(0, 2))).join('/')}
+                  ${suitDisplay}
                 </span>
               </div>
               <div style="display:flex;align-items:center;gap:0.55em">
@@ -534,7 +593,11 @@ export function updateCustomizePanelsHtml(draft                ) {
       const isSwapSrc =
         draft.swapSource?.dieIndex === draft.selectedDieIndex && draft.swapSource?.faceIndex === fIdx;
       const suitTxt =
-        face.suits.length === 4 ? '🌈' : face.suits.map((s) => t(`suit.${s}`).slice(0, 1)).join('/');
+        face.suits.length === 0
+          ? t('suit.silver').slice(0, 2)
+          : face.suits.length === 4
+            ? '🌈'
+            : face.suits.map((s) => t(`suit.${s}`).slice(0, 1)).join('/');
       return `
         <button class="net-slot-card ${isSelected ? 'active' : ''} ${isSwapSrc ? 'swap-source' : ''}" data-net-face="${fIdx}">
           <img src="${renderFaceToDataUrl(face)}" alt="${escapeHtml(t(face.nameKey))}" class="face-thumb" />
@@ -625,6 +688,22 @@ export function renderRouteSelectHtml(run          )         {
   const nextStage = run.stage + 1;
   const selectableMap = new Map(options.map((o) => [o.id, o]));
   const visitedSet = new Set(actMap.visitedNodeIds);
+  const nodeById = new Map(actMap.nodes.map((n) => [n.id, n]));
+
+  // Compute future reachable set from selectable frontier
+  const reachableSet = new Set        ();
+  const bfsQueue = options.map((o) => o.id);
+  while (bfsQueue.length > 0) {
+    const curId = bfsQueue.shift() ;
+    if (reachableSet.has(curId)) continue;
+    reachableSet.add(curId);
+    const curNode = nodeById.get(curId);
+    if (curNode) {
+      for (const nId of curNode.nextIds) {
+        if (!reachableSet.has(nId)) bfsQueue.push(nId);
+      }
+    }
+  }
 
   const stageCols = Array.from({ length: STAGES_PER_ACT }, (_, cIdx) => {
     const stage = actMap.startStage + cIdx;
@@ -639,7 +718,7 @@ export function renderRouteSelectHtml(run          )         {
     const x = 100 + colObj.col * 200;
     const count = colObj.nodes.length;
     for (const node of colObj.nodes) {
-      const y = count <= 1 ? 150 : 50 + node.lane * 100;
+      const y = count <= 1 ? 150 : (node.lane + 0.5) * 75;
       coordsMap.set(node.id, { x, y });
     }
   }
@@ -670,15 +749,19 @@ export function renderRouteSelectHtml(run          )         {
 
   const colsHtml = stageCols
     .map((colObj) => {
+      const isSingle = colObj.nodes.length <= 1;
       const nodesHtml = colObj.nodes
         .map((node) => {
           const isSelectable = selectableMap.has(node.id);
           const isCurrent = actMap.currentNodeId === node.id;
           const isVisited = visitedSet.has(node.id);
+          const isReachableFuture = reachableSet.has(node.id);
           const icon = ROUTE_ICON[node.type];
           const title = t(node.titleKey);
           const desc = t(node.descKey);
           const dangerCls = node.type === 'boss' || node.type === 'elite' ? 'node-danger' : '';
+          const laneCls = isSingle ? 'single-lane' : '';
+          const laneStyle = isSingle ? '' : `style="grid-row:${node.lane + 1}"`;
           const mod = getStageModifier(node.stageModifierId);
           const modBadgeHtml = mod
             ? `<div class="roadmap-mod-tag" title="${escapeHtml(t(mod.descKey))}">⚠ ${escapeHtml(t(mod.nameKey))}</div>`
@@ -686,7 +769,7 @@ export function renderRouteSelectHtml(run          )         {
 
           if (isSelectable) {
             return `
-              <button class="roadmap-node selectable ${dangerCls}" data-route-id="${escapeHtml(node.id)}">
+              <button class="roadmap-node selectable ${dangerCls} ${laneCls}" ${laneStyle} data-route-id="${escapeHtml(node.id)}">
                 <div class="roadmap-node-top">
                   <span class="roadmap-node-icon">${icon}</span>
                   <span class="roadmap-node-title">${escapeHtml(title)}</span>
@@ -699,7 +782,7 @@ export function renderRouteSelectHtml(run          )         {
 
           if (isCurrent) {
             return `
-              <div class="roadmap-node current ${dangerCls}">
+              <div class="roadmap-node current ${dangerCls} ${laneCls}" ${laneStyle}>
                 <div class="roadmap-node-top">
                   <span class="roadmap-node-icon">📍</span>
                   <span class="roadmap-node-title">${escapeHtml(title)}</span>
@@ -711,7 +794,7 @@ export function renderRouteSelectHtml(run          )         {
 
           if (isVisited) {
             return `
-              <div class="roadmap-node visited">
+              <div class="roadmap-node visited ${laneCls}" ${laneStyle}>
                 <div class="roadmap-node-top">
                   <span class="roadmap-node-icon">✓</span>
                   <span class="roadmap-node-title">${escapeHtml(title)}</span>
@@ -722,7 +805,7 @@ export function renderRouteSelectHtml(run          )         {
           }
 
           return `
-            <div class="roadmap-node future ${dangerCls}">
+            <div class="roadmap-node future ${dangerCls} ${laneCls} ${!isReachableFuture ? 'unreachable' : ''}" ${laneStyle}>
               <div class="roadmap-node-top">
                 <span class="roadmap-node-icon">${icon}</span>
                 <span class="roadmap-node-title">${escapeHtml(title)}</span>
@@ -788,15 +871,17 @@ export function renderShopHtml(run          )         {
   const equipFull = run.equipment.length >= MAX_EQUIPMENT_SLOTS;
   const consFull = run.consumables.length >= maxCons;
   const isFree = shop.freeRerollsRemaining > 0;
+  const tomes = shop.tomeOffers ?? [];
 
   return `
     <div class="shop-screen">
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5em;flex-wrap:wrap">
-        <div>
-          <h2 style="font-family:var(--font-serif);font-size:1.3em;color:var(--brass-bright)">⛺ ${escapeHtml(t('shop.title'))}</h2>
-          <p style="font-size:0.78em;color:#f5d593;font-weight:700">${escapeHtml(t('shop.hold_hint'))} · <span style="color:#dfd0b4;font-weight:500">${escapeHtml(t('shop.sell_hint'))}</span></p>
+      <div class="scene-hero-bar">
+        <div class="scene-banner-svg">${renderShopSceneSvg()}</div>
+        <div style="flex:1;min-width:0">
+          <h2 style="font-family:var(--font-serif);font-size:1.18em;color:var(--brass-bright)">⛺ ${escapeHtml(t('shop.title'))}</h2>
+          <p style="font-size:0.75em;color:#f5d593;font-weight:700">${escapeHtml(t('shop.hold_hint'))}</p>
         </div>
-        <div style="display:flex;gap:0.5em">
+        <div style="display:flex;gap:0.42em;flex-shrink:0">
           <button class="brass-btn" data-action="reroll-shop" ${!isFree && run.gold < shop.rerollCost ? 'disabled' : ''}>
             🎲 ${escapeHtml(isFree ? t('shop.reroll_free') : t('shop.reroll', { cost: shop.rerollCost }))}
           </button>
@@ -804,59 +889,93 @@ export function renderShopHtml(run          )         {
         </div>
       </div>
 
-      <div>
-        <div style="font-size:0.84em;font-weight:700;color:var(--brass-bright);margin-bottom:0.28em">${escapeHtml(t('shop.equip_section'))}</div>
-        <div class="shop-grid">
-          ${shop.equipmentOffers
-            .map((item, idx) => {
-              if (!item) {
-                return `<div class="wood-panel shop-icon-card sold"><span>${escapeHtml(t('shop.sold_out'))}</span></div>`;
-              }
-              const canBuy = !equipFull && run.gold >= item.price;
-              const btnLabel = equipFull
-                ? t('shop.slot_full')
-                : run.gold < item.price
-                  ? t('shop.no_gold')
-                  : `🪙 ${item.price}g`;
-              return `
-                <div class="parchment-panel shop-icon-card rarity-border-${item.tier}" data-hold-equip="${escapeHtml(item.id)}">
-                  <span class="tier-badge tier-${item.tier}">${escapeHtml(t(`common.tier_name_${item.tier}`))}</span>
-                  <div class="shop-icon-stage">${renderItemIconSvg(item.id)}</div>
-                  <div class="shop-card-name">${escapeHtml(t(item.nameKey))}</div>
-                  <button class="brass-btn" style="width:100%;padding:0.35em 0.5em;font-size:0.84em" data-buy-equip="${idx}" ${!canBuy ? 'disabled' : ''}>${escapeHtml(btnLabel)}</button>
-                </div>
-              `;
-            })
-            .join('')}
+      <div class="shop-shelves-split">
+        <div class="shop-shelf-box">
+          <div class="shop-shelf-title"><span>${escapeHtml(t('shop.equip_section'))}</span></div>
+          <div class="shop-grid">
+            ${shop.equipmentOffers
+              .map((item, idx) => {
+                if (!item) {
+                  return `<div class="wood-panel shop-icon-card sold"><span>${escapeHtml(t('shop.sold_out'))}</span></div>`;
+                }
+                const canBuy = !equipFull && run.gold >= item.price;
+                const btnLabel = equipFull
+                  ? t('shop.slot_full')
+                  : run.gold < item.price
+                    ? t('shop.no_gold')
+                    : `🪙 ${item.price}g`;
+                return `
+                  <div class="parchment-panel shop-icon-card rarity-border-${item.tier}" data-hold-equip="${escapeHtml(item.id)}">
+                    <span class="tier-badge tier-${item.tier}">${escapeHtml(t(`common.tier_name_${item.tier}`))}</span>
+                    <div class="shop-icon-stage">${renderItemIconSvg(item.id)}</div>
+                    <div class="shop-card-name">${escapeHtml(t(item.nameKey))}</div>
+                    <button class="brass-btn" style="width:100%;padding:0.28em 0.38em;font-size:0.78em" data-buy-equip="${idx}" ${!canBuy ? 'disabled' : ''}>${escapeHtml(btnLabel)}</button>
+                  </div>
+                `;
+              })
+              .join('')}
+          </div>
+        </div>
+
+        <div class="shop-shelf-box">
+          <div class="shop-shelf-title"><span>${escapeHtml(t('shop.cons_section', { max: maxCons }))}</span></div>
+          <div class="shop-grid">
+            ${shop.consumableOffers
+              .map((item, idx) => {
+                if (!item) {
+                  return `<div class="wood-panel shop-icon-card sold"><span>${escapeHtml(t('shop.sold_out'))}</span></div>`;
+                }
+                const canBuy = !consFull && run.gold >= item.price;
+                const btnLabel = consFull
+                  ? t('shop.slot_full')
+                  : run.gold < item.price
+                    ? t('shop.no_gold')
+                    : `🪙 ${item.price}g`;
+                return `
+                  <div class="parchment-panel shop-icon-card rarity-border-${item.tier}" data-hold-cons="${escapeHtml(item.id)}">
+                    <span class="tier-badge tier-${item.tier}">${escapeHtml(t(`common.tier_name_${item.tier}`))}</span>
+                    <div class="shop-icon-stage">${renderItemIconSvg(item.id)}</div>
+                    <div class="shop-card-name">${escapeHtml(t(item.nameKey))}</div>
+                    <button class="brass-btn" style="width:100%;padding:0.28em 0.38em;font-size:0.78em" data-buy-cons="${idx}" ${!canBuy ? 'disabled' : ''}>${escapeHtml(btnLabel)}</button>
+                  </div>
+                `;
+              })
+              .join('')}
+          </div>
         </div>
       </div>
 
-      <div>
-        <div style="font-size:0.84em;font-weight:700;color:var(--brass-bright);margin-bottom:0.28em">${escapeHtml(t('shop.cons_section', { max: maxCons }))}</div>
-        <div class="shop-grid">
-          ${shop.consumableOffers
-            .map((item, idx) => {
-              if (!item) {
-                return `<div class="wood-panel shop-icon-card sold"><span>${escapeHtml(t('shop.sold_out'))}</span></div>`;
-              }
-              const canBuy = !consFull && run.gold >= item.price;
-              const btnLabel = consFull
-                ? t('shop.slot_full')
-                : run.gold < item.price
-                  ? t('shop.no_gold')
-                  : `🪙 ${item.price}g`;
-              return `
-                <div class="parchment-panel shop-icon-card rarity-border-${item.tier}" data-hold-cons="${escapeHtml(item.id)}">
-                  <span class="tier-badge tier-${item.tier}">${escapeHtml(t(`common.tier_name_${item.tier}`))}</span>
-                  <div class="shop-icon-stage">${renderItemIconSvg(item.id)}</div>
-                  <div class="shop-card-name">${escapeHtml(t(item.nameKey))}</div>
-                  <button class="brass-btn" style="width:100%;padding:0.35em 0.5em;font-size:0.84em" data-buy-cons="${idx}" ${!canBuy ? 'disabled' : ''}>${escapeHtml(btnLabel)}</button>
-                </div>
-              `;
-            })
-            .join('')}
-        </div>
-      </div>
+      ${
+        tomes.length > 0
+          ? `<div class="shop-shelf-box">
+               <div class="shop-shelf-title"><span>${escapeHtml(t('shop.tome_section'))}</span></div>
+               <div class="shop-tome-grid">
+                 ${tomes
+                   .map((tome, idx) => {
+                     if (!tome) {
+                       return `<div class="wood-panel shop-tome-card" style="opacity:0.42;justify-content:center">${escapeHtml(t('shop.sold_out'))}</div>`;
+                     }
+                     const curLv = run.handLevels?.[tome] ?? 1;
+                     const step = HAND_LEVEL_DAMAGE_STEP[tome];
+                     const price = getSkillTomePrice(tome);
+                     const canBuy = run.gold >= price;
+                     return `
+                       <div class="parchment-panel shop-tome-card rarity-border-2">
+                         <div class="shop-tome-info">
+                           <div class="shop-tome-name">📜 ${escapeHtml(t(`hand.${tome}`))}</div>
+                           <div class="shop-tome-lvl">Lv.${curLv}→${curLv + 1} (+${step}⚔)</div>
+                         </div>
+                         <button class="brass-btn" style="padding:0.28em 0.6em;font-size:0.78em" data-buy-tome="${idx}" ${!canBuy ? 'disabled' : ''}>
+                           ${canBuy ? `🪙 ${price}g` : escapeHtml(t('shop.no_gold'))}
+                         </button>
+                       </div>
+                     `;
+                   })
+                   .join('')}
+               </div>
+             </div>`
+          : ''
+      }
     </div>
   `;
 }
@@ -884,39 +1003,67 @@ export function renderRestHtml(run          )         {
     {
       id: 'feast',
       icon: '🍗',
-      cost: 65,
-      heal: Math.max(1, Math.round(Math.round((run.maxHp + 12) * 0.35) * healMult)),
+      cost: 55,
+      heal: Math.max(1, Math.round(Math.round((run.maxHp + 12) * 0.5) * healMult)),
       titleKey: 'rest.opt3.title',
       descKey: 'rest.opt3.desc',
     },
   ];
 
   return `
-    <div class="choice-screen">
-      <div style="text-align:center">
-        <h2 style="font-family:var(--font-serif);font-size:1.55em;color:var(--brass-bright)">🔥 ${escapeHtml(t('rest.title'))}</h2>
-        <p style="font-size:0.88em;color:#e6d3b1;margin-top:0.2em">${escapeHtml(t('rest.subtitle'))}</p>
-        <div class="rest-refill-banner">${escapeHtml(t('rest.reroll_refilled', { left: run.rerollsLeft, max: maxRerolls }))}</div>
+    <div class="shop-screen">
+      <div class="scene-hero-bar">
+        <div class="scene-banner-svg">${renderRestHearthSvg()}</div>
+        <div style="flex:1;min-width:0">
+          <div style="display:flex;align-items:center;gap:0.5em;flex-wrap:wrap">
+            <h2 style="font-family:var(--font-serif);font-size:1.18em;color:var(--brass-bright)">🔥 ${escapeHtml(t('rest.title'))}</h2>
+            <span class="rest-refill-banner">${escapeHtml(t('rest.reroll_refilled', { left: run.rerollsLeft, max: maxRerolls }))}</span>
+          </div>
+          <p style="font-size:0.75em;color:#e6d3b1;margin-top:0.12em">${escapeHtml(t('rest.subtitle'))}</p>
+        </div>
+        <button class="crimson-btn" style="flex-shrink:0" data-action="leave-rest">${escapeHtml(t('rest.leave'))} →</button>
       </div>
-      <div class="choice-cards-row">
+
+      <div class="rest-grid-5">
         ${opts
           .map(
             (o) => `
-          <div class="parchment-panel choice-card">
-            <div style="display:flex;flex-direction:column;gap:0.5em;text-align:center">
-              <div style="font-size:2.2em">${o.icon}</div>
-              <h3 style="font-family:var(--font-serif);font-size:1.12em">${escapeHtml(t(o.titleKey))}</h3>
-              <p style="font-size:0.86em;line-height:1.45;color:var(--ink-mid)">${escapeHtml(t(o.descKey, { heal: o.heal }))}</p>
+          <div class="parchment-panel rest-station-card">
+            <div class="rest-station-emblem">${o.icon}</div>
+            <div>
+              <h3 style="font-family:var(--font-serif);font-size:0.96em">${escapeHtml(t(o.titleKey))}</h3>
+              <p style="font-size:0.76em;line-height:1.3;color:var(--ink-mid);margin-top:0.15em">${escapeHtml(t(o.descKey, { heal: o.heal }))}</p>
             </div>
-            <button class="brass-btn" data-rest-opt="${o.id}" ${run.gold < o.cost ? 'disabled' : ''}>
-              🪙 ${o.cost}g · ${escapeHtml(t('common.confirm'))}
+            <button class="brass-btn" style="width:100%;padding:0.32em 0.4em;font-size:0.8em" data-rest-opt="${o.id}" ${run.gold < o.cost ? 'disabled' : ''}>
+              🪙 ${o.cost}g
             </button>
           </div>
         `,
           )
           .join('')}
+
+        <div class="parchment-panel rest-station-card rarity-border-2">
+          <div class="rest-station-emblem">📜</div>
+          <div>
+            <h3 style="font-family:var(--font-serif);font-size:0.96em">${escapeHtml(t('rest.grind.title'))}</h3>
+            <p style="font-size:0.76em;line-height:1.3;color:var(--ink-mid);margin-top:0.15em">${escapeHtml(t('rest.grind.desc'))}</p>
+          </div>
+          <button class="brass-btn" style="width:100%;padding:0.32em 0.4em;font-size:0.8em" data-action="open-rest-grind" ${run.gold < REST_GRIND_COST ? 'disabled' : ''}>
+            🪙 ${REST_GRIND_COST}g
+          </button>
+        </div>
+
+        <div class="parchment-panel rest-station-card rarity-border-3">
+          <div class="rest-station-emblem">🔨</div>
+          <div>
+            <h3 style="font-family:var(--font-serif);font-size:0.96em">${escapeHtml(t('rest.forge.title'))}</h3>
+            <p style="font-size:0.76em;line-height:1.3;color:var(--ink-mid);margin-top:0.15em">${escapeHtml(t('rest.forge.desc'))}</p>
+          </div>
+          <button class="brass-btn" style="width:100%;padding:0.32em 0.4em;font-size:0.8em" data-action="open-rest-forge" ${run.gold < REST_FORGE_COST ? 'disabled' : ''}>
+            🪙 ${REST_FORGE_COST}g
+          </button>
+        </div>
       </div>
-      <button class="crimson-btn" data-action="leave-rest">${escapeHtml(t('rest.leave'))} →</button>
     </div>
   `;
 }
@@ -984,6 +1131,15 @@ export function renderRunEndHtml(run          , isVictory         )         {
 }
 
 // === MODALS ===
+function formatFaceShortLabel(face         )         {
+  if (!face.isStarter) return escapeHtml(t(face.nameKey));
+  const suitStr =
+    face.suits.length === 0
+      ? t('suit.silver').slice(0, 2)
+      : t(`suit.${face.suits[0]}`).slice(0, 2);
+  return `${face.ranks[0]}${face.isShieldPips ? '🛡' : ''} · ${escapeHtml(suitStr)}`;
+}
+
 export function renderHelpModalHtml()         {
   return `
     <div class="modal-backdrop" data-action="close-modal">
@@ -997,6 +1153,173 @@ export function renderHelpModalHtml()         {
           <div><strong>${escapeHtml(t('help.sec2_t'))}</strong><p>${escapeHtml(t('help.sec2_b'))}</p></div>
           <div><strong>${escapeHtml(t('help.sec3_t'))}</strong><p>${escapeHtml(t('help.sec3_b'))}</p></div>
           <div><strong>${escapeHtml(t('help.sec4_t'))}</strong><p>${escapeHtml(t('help.sec4_b'))}</p></div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+export function renderElementChartModalHtml()         {
+  return `
+    <div class="modal-backdrop" data-action="close-modal">
+      <div class="parchment-panel modal-card" style="width:min(44em,94%)" data-stop-prop="1">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <h2 style="font-family:var(--font-serif)">🔥 ${escapeHtml(t('elem_chart.title'))}</h2>
+          <button class="brass-btn" data-action="close-modal">${escapeHtml(t('common.close'))}</button>
+        </div>
+        <div class="elem-chart-grid">
+          <div class="elem-rule-box">
+            <div style="font-size:1.15em;font-weight:900;margin-bottom:0.25em">🔥 ➔ 🌿 ➔ 💧 ➔ 🔥</div>
+            <div>${escapeHtml(t('elem_chart.cycle'))}</div>
+          </div>
+          <div class="elem-rule-box">
+            <div style="font-size:1.15em;font-weight:900;margin-bottom:0.25em">✨ ✨ ➔ 💀 💀</div>
+            <div>${escapeHtml(t('elem_chart.light'))}</div>
+          </div>
+          <div class="elem-rule-box">
+            <div style="font-size:1.05em;font-weight:900;margin-bottom:0.25em">💎 + 🛡 = ✅</div>
+            <div>${escapeHtml(t('elem_chart.forming'))}</div>
+            <div style="margin-top:0.25em">${escapeHtml(t('elem_chart.shield_rule'))}</div>
+          </div>
+          <div class="elem-rule-box">
+            <div style="font-size:1.05em;font-weight:900;margin-bottom:0.25em">⚡ ×1.1 / ×1.2 · ×1.5</div>
+            <div>${escapeHtml(t('elem_chart.streak'))}</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+export function renderComboTableModalHtml(run          )         {
+  return `
+    <div class="modal-backdrop" data-action="close-modal">
+      <div class="parchment-panel modal-card" style="width:min(48em,95%)" data-stop-prop="1">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <h2 style="font-family:var(--font-serif)">📜 ${escapeHtml(t('combo_table.title'))}</h2>
+          <button class="brass-btn" data-action="close-modal">${escapeHtml(t('common.close'))}</button>
+        </div>
+        <div class="combo-table-wrap">
+          <table class="combo-table">
+            <thead>
+              <tr>
+                <th>${escapeHtml(t('combo_table.col_skill'))}</th>
+                <th>${escapeHtml(t('combo_table.col_pattern'))}</th>
+                <th>${escapeHtml(t('combo_table.col_dmg'))}</th>
+                <th>${escapeHtml(t('combo_table.col_step'))}</th>
+                <th>${escapeHtml(t('combo_table.col_fx'))}</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${POKER_HAND_ORDER.map((ht) => {
+                const h = POKER_HANDS[ht];
+                const lv = run.handLevels?.[h.type] ?? 1;
+                const stepDmg = HAND_LEVEL_DAMAGE_STEP[h.type];
+                const curDmg = h.baseDamage + (lv - 1) * stepDmg;
+                const streakPct = Math.round(COMBO_STEP_BY_HAND[h.type] * 100);
+                return `
+                    <tr>
+                      <td>
+                        <strong>${escapeHtml(t(`hand.${h.type}`))}</strong>
+                        <span class="combo-lv-pill">Lv.${lv}</span>
+                      </td>
+                      <td>${escapeHtml(t(`hand.pattern.${h.type}`))}</td>
+                      <td><strong>${curDmg}</strong>${lv > 1 ? ` <span style="color:#b45309;font-size:0.85em">(+${(lv - 1) * stepDmg})</span>` : ''}</td>
+                      <td>+${streakPct}%</td>
+                      <td>${escapeHtml(t(`hand.desc.${h.type}`))}</td>
+                    </tr>
+                  `;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+export function renderRestSkillGrindModalHtml(run          )         {
+  const canAfford = run.gold >= REST_GRIND_COST;
+  return `
+    <div class="modal-backdrop" data-action="close-modal">
+      <div class="parchment-panel modal-card" style="width:min(44em,94%)" data-stop-prop="1">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <h3 style="font-family:var(--font-serif)">${escapeHtml(t('rest.grind_modal_title'))}</h3>
+          <button class="ghost-btn" style="color:var(--ink-dark)" data-action="close-modal">${escapeHtml(t('common.cancel'))}</button>
+        </div>
+        <div class="grind-grid">
+          ${[...POKER_HAND_ORDER]
+            .reverse()
+            .map((ht) => {
+              const h = POKER_HANDS[ht];
+              const lv = run.handLevels?.[h.type] ?? 1;
+              const step = HAND_LEVEL_DAMAGE_STEP[h.type];
+              const cur = h.baseDamage + (lv - 1) * step;
+              return `
+                <button class="brass-btn" data-grind-hand="${h.type}" ${!canAfford ? 'disabled' : ''} style="justify-content:space-between;padding:0.45em 0.7em">
+                  <span><strong>${escapeHtml(t(`hand.${h.type}`))}</strong> <span class="combo-lv-pill">Lv.${lv}→${lv + 1}</span></span>
+                  <span>⚔ ${cur} → ${cur + step} (🪙${REST_GRIND_COST}g)</span>
+                </button>
+              `;
+            })
+            .join('')}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+export function renderRestForgeModalHtml(
+  run          ,
+  selectedDieIdx        ,
+  selectedFaceIdx        ,
+)         {
+  const die = run.dice[selectedDieIdx] ?? run.dice[0];
+  const face = die.faces[selectedFaceIdx] ?? die.faces[0];
+  const canForge = face.isStarter && run.gold >= REST_FORGE_COST;
+
+  return `
+    <div class="modal-backdrop" data-action="close-modal">
+      <div class="parchment-panel modal-card" style="width:min(42em,94%)" data-stop-prop="1">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <h3 style="font-family:var(--font-serif)">${escapeHtml(t('rest.forge_modal_title'))}</h3>
+          <button class="ghost-btn" style="color:var(--ink-dark)" data-action="close-modal">${escapeHtml(t('common.cancel'))}</button>
+        </div>
+        <div>
+          <div style="font-size:0.82em;font-weight:800;margin-bottom:0.25em">${escapeHtml(t('rest.forge_pick_die'))}</div>
+          <div class="forge-die-tabs">
+            ${run.dice
+              .map(
+                (d, idx) =>
+                  `<button class="die-tab-btn ${idx === die.index ? 'active' : ''}" data-forge-die="${idx}">🎲 #${idx + 1}</button>`,
+              )
+              .join('')}
+          </div>
+        </div>
+        <div>
+          <div style="font-size:0.82em;font-weight:800;margin-bottom:0.25em">${escapeHtml(t('rest.forge_pick_face'))}</div>
+          <div class="forge-face-grid">
+            ${die.faces
+              .map((f, fIdx) => {
+                const isActive = fIdx === selectedFaceIdx;
+                return `
+                  <button class="hold-die-face ${isActive ? 'active-face' : ''}" data-forge-face="${fIdx}" ${!f.isStarter ? 'disabled style="opacity:0.42"' : ''}>
+                    <img src="${renderFaceToDataUrl(f)}" alt="${escapeHtml(t(f.nameKey))}" class="face-thumb" />
+                    <span style="font-weight:800;line-height:1.15">${formatFaceShortLabel(f)}</span>
+                  </button>
+                `;
+              })
+              .join('')}
+          </div>
+        </div>
+        <div>
+          <div style="font-size:0.82em;font-weight:800;margin-bottom:0.25em">${escapeHtml(t('rest.forge_pick_target'))}</div>
+          <div class="forge-target-row">
+            <button class="brass-btn" data-forge-apply="ruby" ${!canForge ? 'disabled' : ''}>${escapeHtml(t('rest.forge_to_ruby'))}</button>
+            <button class="brass-btn" data-forge-apply="sapphire" ${!canForge ? 'disabled' : ''}>${escapeHtml(t('rest.forge_to_sapphire'))}</button>
+            <button class="brass-btn" data-forge-apply="emerald" ${!canForge ? 'disabled' : ''}>${escapeHtml(t('rest.forge_to_emerald'))}</button>
+            <button class="brass-btn" data-forge-apply="shield" ${!canForge ? 'disabled' : ''}>${escapeHtml(t('rest.forge_to_shield'))}</button>
+          </div>
         </div>
       </div>
     </div>
@@ -1027,7 +1350,7 @@ export function renderDeckInspectorModalHtml(dice       , initialDieIndex       
                   <div style="display:flex;flex-direction:column;align-items:center;gap:0.18em;padding:0.25em;border-radius:5px;background:rgba(255,255,255,0.65);font-size:0.72em;text-align:center">
                     <img src="${renderFaceToDataUrl(face, Boolean(die.isVirtual))}" alt="${escapeHtml(t(face.nameKey))}" class="face-thumb" />
                     <span style="font-weight:700;line-height:1.15">
-                      ${face.isStarter ? `${face.ranks[0]}${face.isShieldPips ? '🛡' : ''} · ${escapeHtml(t(`suit.${face.suits[0]}`).slice(0, 2))}` : escapeHtml(t(face.nameKey))}
+                      ${formatFaceShortLabel(face)}
                     </span>
                   </div>
                 `,
@@ -1082,7 +1405,7 @@ export function renderConsumableDetailModalHtml(cons                , run       
         <p style="font-size:0.92em;line-height:1.45">${escapeHtml(t(cons.descKey))}</p>
         ${cons.drawbackKey ? `<div class="drawback-box">${escapeHtml(t('common.drawback_prefix'))}${escapeHtml(t(cons.drawbackKey))}</div>` : ''}
         <div style="display:flex;gap:0.5em;justify-content:flex-end">
-          ${isCombat ? `<button class="brass-btn" data-use-cons="${escapeHtml(cons.instanceId)}">${escapeHtml(t('common.confirm'))}</button>` : ''}
+          ${isCombat ? `<button class="brass-btn" data-use-cons="${escapeHtml(cons.instanceId)}">✨ ${escapeHtml(t('common.use'))}</button>` : ''}
           ${isShop ? `<button class="crimson-btn" data-sell-cons="${escapeHtml(cons.instanceId)}">${escapeHtml(t('common.sell_half', { gold: Math.floor(cons.price * 0.5) }))}</button>` : ''}
         </div>
       </div>
@@ -1108,7 +1431,7 @@ export function renderDieHoldPopoverHtml(die     , rolledFaceIndex        )     
           <div class="hold-die-face ${fIdx === rolledFaceIndex ? 'active-face' : ''}">
             <img src="${renderFaceToDataUrl(face, Boolean(die.isVirtual))}" alt="${escapeHtml(t(face.nameKey))}" class="face-thumb" />
             <span style="font-weight:800;line-height:1.15">
-              ${face.isStarter ? `${face.ranks[0]}${face.isShieldPips ? '🛡' : ''} · ${escapeHtml(t(`suit.${face.suits[0]}`).slice(0, 2))}` : escapeHtml(t(face.nameKey))}
+              ${formatFaceShortLabel(face)}
             </span>
           </div>
         `,

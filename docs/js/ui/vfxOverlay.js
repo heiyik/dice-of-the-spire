@@ -133,22 +133,37 @@ export function playAttackVfx(stageRoot             , summary                   
     }
   }
 
-  const hitCount = summary.hitCount >= 2 ? 2 : 1;
-  summary.targetEvents.forEach((ev, idx) => {
-    const enemyEl = stageRoot.querySelector(`[data-enemy-id="${CSS.escape(ev.enemyId)}"]`)                      ;
-    if (!enemyEl) return;
-    if (hitCount === 2) {
-      const hit1 = Math.floor(ev.damage / 2);
-      const hit2 = ev.damage - hit1;
-      spawnHitOnCard(layer, stageRect, enemyEl, primaryKind, hit1, ev.isCountered, ev.counterMult, idx);
+  if (summary.hitEvents && summary.hitEvents.length > 0) {
+    summary.hitEvents.forEach((ev, idx) => {
+      const delay = idx * 105;
       window.setTimeout(() => {
         if (!layer.isConnected) return;
-        spawnHitOnCard(layer, stageRect, enemyEl, primaryKind, hit2, ev.isCountered, ev.counterMult, idx + 1);
-      }, 135);
-    } else {
-      spawnHitOnCard(layer, stageRect, enemyEl, primaryKind, ev.damage, ev.isCountered, ev.counterMult, idx);
-    }
-  });
+        const enemyEl = stageRoot.querySelector(
+          `[data-enemy-id="${CSS.escape(ev.enemyId)}"]`,
+        )                      ;
+        if (!enemyEl) return;
+        const kind                           = ev.isReflect ? 'water' : primaryKind;
+        spawnHitOnCard(layer, stageRect, enemyEl, kind, ev.damage, ev.isCountered, ev.counterMult, idx);
+      }, delay);
+    });
+  } else {
+    const hitCount = summary.hitCount >= 2 ? 2 : 1;
+    summary.targetEvents.forEach((ev, idx) => {
+      const enemyEl = stageRoot.querySelector(`[data-enemy-id="${CSS.escape(ev.enemyId)}"]`)                      ;
+      if (!enemyEl) return;
+      if (hitCount === 2) {
+        const hit1 = Math.floor(ev.damage / 2);
+        const hit2 = ev.damage - hit1;
+        spawnHitOnCard(layer, stageRect, enemyEl, primaryKind, hit1, ev.isCountered, ev.counterMult, idx);
+        window.setTimeout(() => {
+          if (!layer.isConnected) return;
+          spawnHitOnCard(layer, stageRect, enemyEl, primaryKind, hit2, ev.isCountered, ev.counterMult, idx + 1);
+        }, 135);
+      } else {
+        spawnHitOnCard(layer, stageRect, enemyEl, primaryKind, ev.damage, ev.isCountered, ev.counterMult, idx);
+      }
+    });
+  }
 
   if (summary.shieldGain > 0) {
     const shieldStat = document.querySelector('#hud-root .hud-shield-stat');

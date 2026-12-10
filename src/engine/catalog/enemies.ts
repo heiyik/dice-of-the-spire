@@ -203,7 +203,7 @@ export const ENEMY_ARCHETYPES: Record<string, EnemyArchetype> = {
     nameKey: 'enemy.polyhedral_automaton.name',
     artworkId: 'automaton',
     element: 'wood',
-    baseHp: 192,
+    baseHp: 230,
     isBoss: true,
     intents: [
       { type: 'shield', value: 0, shieldValue: 24 },
@@ -297,7 +297,7 @@ export const ENEMY_ARCHETYPES: Record<string, EnemyArchetype> = {
     nameKey: 'enemy.octavia_boss.name',
     artworkId: 'octavia',
     element: 'undead',
-    baseHp: 285,
+    baseHp: 350,
     isBoss: true,
     intents: [
       { type: 'multi_attack', value: 9, hits: 3 },

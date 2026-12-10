@@ -2,10 +2,11 @@ import { ENEMY_ARCHETYPES, generateEncounterEnemies, instantiateEnemy } from './
 import { getStageModifier, rollStageModifier } from './catalog/modifiers.js';
 import {
   BASE_RUN_REROLLS,
+  MAX_CHARGE_HOLD_DICE,
   MAX_STAGES,
   createVirtualDie,
 } from './constants.js';
-import { evaluateHand,                  } from './pokerEvaluator.js';
+import { computeDamageAgainstEnemy, evaluateHand,                  } from './pokerEvaluator.js';
              
                 
               
@@ -13,15 +14,30 @@ import { evaluateHand,                  } from './pokerEvaluator.js';
           
               
                    
+               
              
                 
                        
+              
                 
             
            
                   
             
                  
+
+function getCounterElementForEnemy(element              )              {
+  switch (element) {
+    case 'fire':
+      return 'water';
+    case 'water':
+      return 'wood';
+    case 'wood':
+      return 'fire';
+    case 'undead':
+      return 'light';
+  }
+}
 
 let logCounter = 1;
 let vfxEventCounter = 1;
@@ -160,17 +176,24 @@ export function startCombat(
   let startShield = 0;
   let startSelfDmg = 0;
   let minRerollsFloor = 0;
+  let autoWeaknessInfuse = false;
   for (const eq of run.equipment) {
     if (eq.effects.startCombatShield) startShield += eq.effects.startCombatShield;
     if (eq.effects.startCombatSelfDamage) startSelfDmg += eq.effects.startCombatSelfDamage;
     if (eq.effects.minRerollsPerStage) {
       minRerollsFloor = Math.max(minRerollsFloor, eq.effects.minRerollsPerStage);
     }
+    if (eq.effects.startCombatAutoWeaknessInfuse) {
+      autoWeaknessInfuse = true;
+    }
   }
 
   const nextHp = Math.max(1, run.hp - startSelfDmg);
   const { rolls, rerollCharges } = rollDiceArray(run.dice, rng);
   const nextRerollsLeft = Math.max(run.rerollsLeft, minRerollsFloor) + rerollCharges;
+
+  const initialInfused                =
+    autoWeaknessInfuse && enemies[0] ? [getCounterElementForEnemy(enemies[0].element)] : [];
 
   const combat              = {
     stage,
@@ -183,13 +206,16 @@ export function startCombat(
     virtualDie: null,
     selectedDiceIndices: [],
     lastPlayedIndices: [],
+    chargedNextHand: false,
+    pendingChargeBuff: false,
+    pendingHeldIndices: [],
     lastComboHandType: null,
     comboStreak: 0,
     lastComboElements: [],
     elemComboStreak: 0,
     playerWeakTurns: mod?.startPlayerWeakTurns ?? 0,
     handPlayedThisTurn: false,
-    activeTurnInfusedElements: [],
+    activeTurnInfusedElements: initialInfused,
     nextHandDamageMult: 1,
     nextElementalDamageMult: 1,
     preferredHandOverride: null,
@@ -343,6 +369,8 @@ export function previewSelectedHand(
   const ctx              = {
     equipment: run.equipment,
     scalingBonuses: run.scalingBonuses,
+    handLevels: run.handLevels,
+    isCharged: run.combat.chargedNextHand,
     playerShield: run.shield,
     playerWeakTurns: run.combat.playerWeakTurns,
     activeTurnInfusedElements: run.combat.activeTurnInfusedElements,
@@ -485,7 +513,7 @@ export function useConsumableInCombat(
     }
     case 'phantom_die': {
       const rank = payload.rank ?? 6;
-      const virtualDie = createVirtualDie(rank);
+      const virtualDie = createVirtualDie(rank, rng);
       const rolledIdx = Math.floor(rng() * 6);
       combat.virtualDie = virtualDie;
       combat.rolls = [
@@ -534,9 +562,44 @@ export function useConsumableInCombat(
   return nextRun;
 }
 
+/**
+ * Charge / Hold Turn: Player holds up to 4 selected dice for 1 turn; enemies act once,
+ * all unheld dice reroll for free, and next turn player attack deals x1.5 damage.
+ */
+export function chargeHoldTurn(run          , rng               = Math.random)           {
+  if (!run.combat) return run;
+  const held = run.combat.selectedDiceIndices;
+  if (held.length > MAX_CHARGE_HOLD_DICE) {
+    return run;
+  }
+
+  const allDice = getAllCombatDice(run);
+  const holdSet = new Set(held);
+  const unheldIndices = allDice.map((_, idx) => idx).filter((idx) => !holdSet.has(idx));
+
+  const preparedRun           = {
+    ...run,
+    combat: {
+      ...run.combat,
+      lastPlayedIndices: unheldIndices,
+      pendingChargeBuff: true,
+      pendingHeldIndices: [...held],
+      preferredHandOverride: null,
+      lastPlayedSummary: undefined,
+      combatLog: [
+        ...run.combat.combatLog.slice(-14),
+        makeLog('log.charge_hold', { held: held.length }),
+      ],
+    },
+  };
+
+  return resolveEnemyTurnStep(preparedRun, rng);
+}
+
 export function resolvePlayerAttackStep(
   run          ,
   selectedEnemyId               ,
+  rng               = Math.random,
 )           {
   const maxPlay = getMaxPlayableDice(run);
   if (
@@ -555,6 +618,9 @@ export function resolvePlayerAttackStep(
   let nextRun = { ...run };
   const combat = { ...nextRun.combat  };
 
+  // Consume Charge buff once played
+  combat.chargedNextHand = false;
+
   // Update stats & scaling equipment
   const nextScaling = { ...nextRun.scalingBonuses };
   for (const eq of nextRun.equipment) {
@@ -562,13 +628,15 @@ export function resolvePlayerAttackStep(
     if (inc) {
       nextScaling[evalResult.handType] = (nextScaling[evalResult.handType] ?? 0) + inc;
     }
+    if (
+      eq.effects.multiHitScalingBonus &&
+      (evalResult.handType === 'two_pair' || evalResult.handType === 'full_house')
+    ) {
+      nextScaling[evalResult.handType] =
+        (nextScaling[evalResult.handType] ?? 0) + eq.effects.multiHitScalingBonus;
+    }
   }
   nextRun.scalingBonuses = nextScaling;
-  nextRun.stats = {
-    ...nextRun.stats,
-    handsPlayed: nextRun.stats.handsPlayed + 1,
-    highestSingleHandDamage: Math.max(nextRun.stats.highestSingleHandDamage, evalResult.totalEffectiveDamage),
-  };
 
   // Player self-damage + astral_omni reroll penalty
   let extraHpPenalty = 0;
@@ -600,36 +668,222 @@ export function resolvePlayerAttackStep(
     combat.goldEarnedInCombat += evalResult.goldGain;
   }
 
-  // Apply damage & statuses to enemies
-  const previewMap = new Map(evalResult.targetPreviews.map((p) => [p.enemyId, p]));
-  const enemies = combat.enemies.map((enemy) => {
-    const targetInfo = previewMap.get(enemy.id);
-    if (!targetInfo || enemy.hp <= 0) return enemy;
+  // Execute hits against mutable cloned enemies list
+  const enemies = combat.enemies.map((e) => ({ ...e }));
+  const hitEvents                = [];
+  const aggMap = new Map 
+           
+                                                                                  
+   ();
+  let anyCountered = false;
+  let totalDealt = 0;
 
-    let updated = { ...enemy };
-    if (evalResult.hitCount === 2) {
-      const hit1 = Math.floor(targetInfo.effectiveDamage / 2);
-      const hit2 = targetInfo.effectiveDamage - hit1;
-      updated = applyShieldDamageToEnemy(updated, hit1, evalResult.isPiercing);
-      updated = applyShieldDamageToEnemy(updated, hit2, evalResult.isPiercing);
-    } else {
-      updated = applyShieldDamageToEnemy(updated, targetInfo.effectiveDamage, evalResult.isPiercing);
-    }
+  const applyHitToTarget = (
+    targetEnemy            ,
+    dmgAmount        ,
+    isCountered         ,
+    counterMult        ,
+    isAoeHit = false,
+    isReflectHit = false,
+    applyStatuses = true,
+  ) => {
+    if (targetEnemy.hp <= 0) return;
+    const post = applyShieldDamageToEnemy(targetEnemy, dmgAmount, !isReflectHit && evalResult.isPiercing);
+    targetEnemy.shield = post.shield;
+    targetEnemy.hp = post.hp;
 
-    if (updated.hp > 0) {
+    if (targetEnemy.hp > 0 && applyStatuses) {
       if (evalResult.vulnerableTurns > 0) {
-        updated.vulnerableTurns += evalResult.vulnerableTurns;
+        targetEnemy.vulnerableTurns += evalResult.vulnerableTurns;
       }
       if (evalResult.stunApplied) {
-        if (updated.isBoss) {
-          updated.weakTurns += 2;
+        if (targetEnemy.isBoss) {
+          targetEnemy.weakTurns += 2;
         } else {
-          updated.stunned = true;
+          targetEnemy.stunned = true;
         }
       }
     }
-    return updated;
-  });
+
+    if (isCountered) anyCountered = true;
+    totalDealt += dmgAmount;
+    hitEvents.push({
+      enemyId: targetEnemy.id,
+      damage: dmgAmount,
+      isCountered,
+      counterMult,
+      isAoe: isAoeHit,
+      isReflect: isReflectHit,
+    });
+    const prev = aggMap.get(targetEnemy.id);
+    if (prev) {
+      prev.damage += dmgAmount;
+      prev.isCountered = prev.isCountered || isCountered;
+      prev.counterMult = Math.max(prev.counterMult, counterMult);
+    } else {
+      aggMap.set(targetEnemy.id, {
+        enemyId: targetEnemy.id,
+        damage: dmgAmount,
+        isCountered,
+        counterMult,
+      });
+    }
+  };
+
+  const pickRandomLiving = ()                    => {
+    const alive = enemies.filter((e) => e.hp > 0);
+    if (alive.length === 0) return null;
+    const raw = Math.floor(rng() * alive.length);
+    const idx = Math.max(0, Math.min(alive.length - 1, raw));
+    return alive[idx];
+  };
+
+  const livingAtStart = enemies.filter((e) => e.hp > 0);
+  const selectedTarget =
+    livingAtStart.find((e) => e.id === selectedEnemyId) ?? livingAtStart[0] ?? null;
+
+  if (evalResult.isSplitAoeThenRandom) {
+    // Hit 1: 50% AOE across all living enemies
+    for (const enemy of livingAtStart) {
+      const calc = computeDamageAgainstEnemy(
+        evalResult.preElementDamage,
+        enemy,
+        evalResult.attackElements,
+        nextRun.equipment,
+      );
+      const hit1Dmg = Math.floor(calc.effectiveDamage / 2) + evalResult.multiHitFlatBonus;
+      applyHitToTarget(enemy, hit1Dmg, calc.isCountered, calc.counterMult, true, false, false);
+    }
+    // Hit 2: 50% random single living enemy (or same enemy if only 1 left)
+    const randTarget = pickRandomLiving();
+    if (randTarget) {
+      const calc = computeDamageAgainstEnemy(
+        evalResult.preElementDamage,
+        randTarget,
+        evalResult.attackElements,
+        nextRun.equipment,
+      );
+      const hit2Dmg =
+        calc.effectiveDamage - Math.floor(calc.effectiveDamage / 2) + evalResult.multiHitFlatBonus;
+      applyHitToTarget(randTarget, hit2Dmg, calc.isCountered, calc.counterMult, false, false, true);
+    }
+    // Bonus Echo hits (Echo Gauntlet) -> random living target
+    for (let eHit = 0; eHit < evalResult.extraEchoHits; eHit += 1) {
+      const echoTarget = pickRandomLiving();
+      if (!echoTarget) break;
+      const calc = computeDamageAgainstEnemy(
+        evalResult.preElementDamage,
+        echoTarget,
+        evalResult.attackElements,
+        nextRun.equipment,
+      );
+      const baseHalf = Math.floor(calc.effectiveDamage / 2);
+      const echoDmg =
+        Math.max(1, Math.round(baseHalf * evalResult.extraEchoRatio)) + evalResult.multiHitFlatBonus;
+      applyHitToTarget(echoTarget, echoDmg, calc.isCountered, calc.counterMult, false, false, false);
+    }
+  } else if (evalResult.hitCount >= 2) {
+    // Hit 1 hits player-selected enemy (or all living enemies if AOE face is included)
+    const firstTargets = evalResult.isAoe ? livingAtStart : selectedTarget ? [selectedTarget] : [];
+    for (const target of firstTargets) {
+      const calc = computeDamageAgainstEnemy(
+        evalResult.preElementDamage,
+        target,
+        evalResult.attackElements,
+        nextRun.equipment,
+      );
+      const hit1Dmg = Math.floor(calc.effectiveDamage / evalResult.hitCount) + evalResult.multiHitFlatBonus;
+      applyHitToTarget(
+        target,
+        hit1Dmg,
+        calc.isCountered,
+        calc.counterMult,
+        evalResult.isAoe,
+        false,
+        true,
+      );
+    }
+    // Hits 2..hitCount: random living enemy (if only 1 living, hits that same enemy)
+    for (let h = 1; h < evalResult.hitCount; h += 1) {
+      const randTarget = pickRandomLiving();
+      if (!randTarget) break;
+      const calc = computeDamageAgainstEnemy(
+        evalResult.preElementDamage,
+        randTarget,
+        evalResult.attackElements,
+        nextRun.equipment,
+      );
+      const hit1Part = Math.floor(calc.effectiveDamage / evalResult.hitCount);
+      const thisPart =
+        h === evalResult.hitCount - 1
+          ? calc.effectiveDamage - hit1Part * (evalResult.hitCount - 1)
+          : hit1Part;
+      applyHitToTarget(
+        randTarget,
+        thisPart + evalResult.multiHitFlatBonus,
+        calc.isCountered,
+        calc.counterMult,
+        false,
+        false,
+        h === evalResult.hitCount - 1,
+      );
+    }
+    // Bonus Echo hits -> random living enemy
+    for (let eHit = 0; eHit < evalResult.extraEchoHits; eHit += 1) {
+      const echoTarget = pickRandomLiving();
+      if (!echoTarget) break;
+      const calc = computeDamageAgainstEnemy(
+        evalResult.preElementDamage,
+        echoTarget,
+        evalResult.attackElements,
+        nextRun.equipment,
+      );
+      const hit1Part = Math.floor(calc.effectiveDamage / evalResult.hitCount);
+      const echoDmg =
+        Math.max(1, Math.round(hit1Part * evalResult.extraEchoRatio)) + evalResult.multiHitFlatBonus;
+      applyHitToTarget(echoTarget, echoDmg, calc.isCountered, calc.counterMult, false, false, false);
+    }
+  } else {
+    // Single-hit attack (or AOE single hit)
+    const targets = evalResult.isAoe ? livingAtStart : selectedTarget ? [selectedTarget] : [];
+    for (const target of targets) {
+      const calc = computeDamageAgainstEnemy(
+        evalResult.preElementDamage,
+        target,
+        evalResult.attackElements,
+        nextRun.equipment,
+      );
+      applyHitToTarget(
+        target,
+        calc.effectiveDamage,
+        calc.isCountered,
+        calc.counterMult,
+        evalResult.isAoe,
+        false,
+        true,
+      );
+    }
+  }
+
+  // Fortress Mirror shield-reflect trigger
+  for (const eq of nextRun.equipment) {
+    if (eq.effects.shieldReflectRatio && evalResult.shieldGain > 0) {
+      const reflectTarget = pickRandomLiving();
+      if (reflectTarget) {
+        const reflectDmg = Math.max(1, Math.round(evalResult.shieldGain * eq.effects.shieldReflectRatio));
+        applyHitToTarget(reflectTarget, reflectDmg, false, 1, false, true, false);
+      }
+    }
+    if (eq.effects.counterHeal && anyCountered && nextRun.hp > 0) {
+      nextRun = applyHeal(nextRun, eq.effects.counterHeal).run;
+    }
+  }
+
+  nextRun.stats = {
+    ...nextRun.stats,
+    handsPlayed: nextRun.stats.handsPlayed + 1,
+    highestSingleHandDamage: Math.max(nextRun.stats.highestSingleHandDamage, totalDealt),
+  };
 
   // Update consecutive element combo streak
   if (evalResult.attackElements.length === 0) {
@@ -641,10 +895,10 @@ export function resolvePlayerAttackStep(
     );
     if (combat.elemComboStreak >= 1 && matching.length > 0) {
       combat.lastComboElements = matching;
-      combat.elemComboStreak = evalResult.elemComboStreakApplied;
+      combat.elemComboStreak = evalResult.elemComboStreakApplied + evalResult.extraElemComboSteps;
     } else {
       combat.lastComboElements = [...evalResult.attackElements];
-      combat.elemComboStreak = 1;
+      combat.elemComboStreak = 1 + evalResult.extraElemComboSteps;
     }
   }
 
@@ -659,26 +913,22 @@ export function resolvePlayerAttackStep(
   combat.lastPlayedSummary = {
     eventId: vfxEventCounter,
     handType: evalResult.handType,
-    totalDamage: evalResult.totalEffectiveDamage,
+    totalDamage: totalDealt,
     attackElements: evalResult.attackElements,
-    counteredEnemyIds: evalResult.targetPreviews.filter((t) => t.isCountered).map((t) => t.enemyId),
-    isAoe: evalResult.isAoe,
-    hitCount: evalResult.hitCount,
+    counteredEnemyIds: hitEvents.filter((h) => h.isCountered).map((h) => h.enemyId),
+    isAoe: evalResult.isAoe || evalResult.isSplitAoeThenRandom,
+    hitCount: hitEvents.length,
     shieldGain: evalResult.shieldGain,
     healGain: evalResult.healGain,
     selfDamage: totalSelfDmg,
-    targetEvents: evalResult.targetPreviews.map((p) => ({
-      enemyId: p.enemyId,
-      damage: p.effectiveDamage,
-      isCountered: p.isCountered,
-      counterMult: p.counterMult,
-    })),
+    targetEvents: Array.from(aggMap.values()),
+    hitEvents,
   };
   combat.combatLog = [
     ...combat.combatLog.slice(-14),
     makeLog('log.play_hand', {
       hand: evalResult.handType,
-      dmg: evalResult.totalEffectiveDamage,
+      dmg: totalDealt,
     }),
   ];
 
@@ -723,7 +973,6 @@ export function resolveEnemyTurnStep(run          , rng               = Math.ran
     }
 
     const updated = { ...enemy };
-    // Expire previous turn's 1-turn damage reduction before executing new intent
     updated.damageReductionTurns = Math.max(0, updated.damageReductionTurns - 1);
     if (updated.damageReductionTurns === 0) {
       updated.damageReductionPct = 0;
@@ -835,6 +1084,8 @@ export function resolveEnemyTurnStep(run          , rng               = Math.ran
     nextRun.combat = {
       ...combat,
       enemies: [...nextEnemies, ...summoned],
+      pendingChargeBuff: false,
+      pendingHeldIndices: [],
       lastEnemyDamageToPlayer: enemyDmgToPlayer,
       lastEnemyActions: enemyActions,
     };
@@ -842,30 +1093,37 @@ export function resolveEnemyTurnStep(run          , rng               = Math.ran
   }
 
   // === START NEXT PLAYER TURN ===
-  nextRun.shield = 0; // StS shield expires at start of player turn
+  // Shield expires (or retains ratio if Iron Bastion Seal equipped)
+  let retainRatio = 0;
   for (const eq of nextRun.equipment) {
+    if (eq.effects.retainShieldRatio) {
+      retainRatio = Math.max(retainRatio, eq.effects.retainShieldRatio);
+    }
     if (eq.effects.turnStartSelfDamage) {
       nextRun.hp = Math.max(0, nextRun.hp - eq.effects.turnStartSelfDamage);
     }
   }
+  nextRun.shield = retainRatio > 0 ? Math.floor(nextRun.shield * retainRatio) : 0;
+
   if (nextRun.hp <= 0) {
     nextRun.combat = {
       ...combat,
       enemies: [...nextEnemies, ...summoned],
+      pendingChargeBuff: false,
+      pendingHeldIndices: [],
       lastEnemyDamageToPlayer: enemyDmgToPlayer,
       lastEnemyActions: enemyActions,
     };
     return { ...nextRun, hp: 0, phase: 'defeat' };
   }
 
-  // Balatro keep-unplayed dice: re-roll ONLY the dice played last turn!
+  // Balatro keep-unplayed (or Charge-held) dice: re-roll ONLY `lastPlayedIndices`
   const allDice = getAllCombatDice(nextRun);
   const playedSet = new Set(combat.lastPlayedIndices);
   let bonusCharges = 0;
 
   const nextRolls                  = combat.rolls.map((prevRoll) => {
     if (!playedSet.has(prevRoll.dieIndex)) {
-      // Unplayed die stays at exact rolled face & nonce (clearing temporary 1-turn overrides)
       return {
         dieIndex: prevRoll.dieIndex,
         rolledFaceIndex: prevRoll.rolledFaceIndex,
@@ -888,14 +1146,20 @@ export function resolveEnemyTurnStep(run          , rng               = Math.ran
     };
   });
 
+  const nextCharged = Boolean(combat.pendingChargeBuff);
+  const nextSelected = nextCharged ? [...combat.pendingHeldIndices] : [];
+
   nextRun.rerollsLeft += bonusCharges;
   combat = {
     ...combat,
     turn: combat.turn + 1,
     enemies: [...nextEnemies, ...summoned],
     rolls: nextRolls,
-    selectedDiceIndices: [],
+    selectedDiceIndices: nextSelected,
     lastPlayedIndices: [],
+    chargedNextHand: nextCharged,
+    pendingChargeBuff: false,
+    pendingHeldIndices: [],
     playerWeakTurns: Math.max(0, combat.playerWeakTurns - 1),
     activeTurnInfusedElements: [],
     nextHandDamageMult: 1,
@@ -916,7 +1180,7 @@ export function playSelectedHand(
   selectedEnemyId               ,
   rng               = Math.random,
 )           {
-  const afterAttack = resolvePlayerAttackStep(run, selectedEnemyId);
+  const afterAttack = resolvePlayerAttackStep(run, selectedEnemyId, rng);
   if (
     afterAttack.phase !== 'combat' ||
     !afterAttack.combat ||

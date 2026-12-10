@@ -2,6 +2,7 @@ import { soundEngine } from './audio/soundEngine.js';
 import { CONSUMABLE_CATALOG } from './engine/catalog/consumables.js';
 import { getEquipmentById } from './engine/catalog/equipment.js';
 import {
+  chargeHoldTurn,
   getAllCombatDice,
   getMaxPlayableDice,
   rerollDice,
@@ -12,6 +13,7 @@ import {
   useConsumableInCombat,
                          
 } from './engine/combat.js';
+import { MAX_CHARGE_HOLD_DICE } from './engine/constants.js';
 import {
   installFromTray,
   resetCustomizeDraft,
@@ -22,12 +24,14 @@ import {
   advanceAfterNonCombatNode,
   buyShopConsumable,
   buyShopEquipment,
+  buyShopSkillTome,
   cancelPendingBossEquip,
   claimBossEquipmentReward,
   clearSavedRun,
   createNewRun,
   enterEndlessMode,
   finishCustomizationAndRollRoutes,
+  forgeStarterFaceAtRest,
   loadSavedRun,
   pickFaceReward,
   rerollShop,
@@ -38,6 +42,7 @@ import {
   sellConsumable,
   sellEquipment,
   skipBossEquipmentForGold,
+  upgradeSkillAtRest,
   useRestOption,
                     
 } from './engine/runState.js';
@@ -54,18 +59,22 @@ import { renderStageBackgroundSvg } from './ui/stageBackgrounds.js';
 import { playAttackVfx, playEnemyTurnVfx } from './ui/vfxOverlay.js';
 import {
   renderCombatShellHtml,
+  renderComboTableModalHtml,
   renderConsumableDetailModalHtml,
   renderCustomizeShellHtml,
   renderDeckInspectorModalHtml,
   renderDieHoldPopoverHtml,
   renderDiscardConfirmModalHtml,
+  renderElementChartModalHtml,
   renderEquipModalHtml,
   renderEquipRewardHtml,
   renderEventHtml,
   renderFaceRewardHtml,
   renderHelpModalHtml,
   renderItemHoldTooltipHtml,
+  renderRestForgeModalHtml,
   renderRestHtml,
+  renderRestSkillGrindModalHtml,
   renderRotateOverlayHtml,
   renderRouteSelectHtml,
   renderRunEndHtml,
@@ -85,11 +94,15 @@ import {
                  
                     
                     
+                        
+                      
                                              
                                       
                                             
                                                                          
-                                
+                               
+                          
+                                                            
 
 class GameApp {
           root             ;
@@ -108,6 +121,7 @@ class GameApp {
           rollVersion = 1;
           customPulseVersion = 0;
           selectedEnemyId                = null;
+          altHandMenuOpen = false;
           rotateDismissed = false;
           modal             = { kind: 'none' };
           combatWinTimer                = null;
@@ -218,7 +232,7 @@ class GameApp {
           this.suppressNextClick = true;
         }
       }
-    }, 250);
+    }, 380);
   };
 
           handleHoldPointerMove = (e              ) => {
@@ -389,6 +403,7 @@ class GameApp {
 
     const phaseChanged = this.mountedPhase !== run.phase || forceShellRebuild;
     if (phaseChanged) {
+      this.altHandMenuOpen = false;
       this.destroy3DControllers();
       this.mountedPhase = run.phase;
 
@@ -428,6 +443,7 @@ class GameApp {
       const { arenaHtml, playerBarHtml, bottomHtml } = updateCombatPanelsHtml(
         run,
         this.selectedEnemyId,
+        this.altHandMenuOpen,
       );
       document.getElementById('combat-arena') .innerHTML = arenaHtml;
       document.getElementById('combat-player-bar') .innerHTML = playerBarHtml;
@@ -487,12 +503,27 @@ class GameApp {
       return;
     }
 
+    if (this.modal.kind === 'elements') {
+      this.modalRoot.innerHTML = renderElementChartModalHtml();
+      return;
+    }
+
     if (!this.run) {
       this.modalRoot.innerHTML = '';
       return;
     }
 
-    if (this.modal.kind === 'deck') {
+    if (this.modal.kind === 'combos') {
+      this.modalRoot.innerHTML = renderComboTableModalHtml(this.run);
+    } else if (this.modal.kind === 'rest_skill') {
+      this.modalRoot.innerHTML = renderRestSkillGrindModalHtml(this.run);
+    } else if (this.modal.kind === 'rest_forge') {
+      this.modalRoot.innerHTML = renderRestForgeModalHtml(
+        this.run,
+        this.modal.dieIdx,
+        this.modal.faceIdx,
+      );
+    } else if (this.modal.kind === 'deck') {
       const dice = this.run.phase === 'combat' ? getAllCombatDice(this.run) : this.run.dice;
       this.modalRoot.innerHTML = renderDeckInspectorModalHtml(dice, this.modal.dieIndex);
     } else if (this.modal.kind === 'equip') {
@@ -521,6 +552,7 @@ class GameApp {
     const wasSelected = this.run.combat?.selectedDiceIndices.includes(idx) ?? false;
     const next = toggleSelectDie(this.run, idx);
     if (next !== this.run) {
+      this.altHandMenuOpen = false;
       soundEngine.diceSelect(!wasSelected);
       this.setRun(next);
     }
@@ -555,14 +587,11 @@ class GameApp {
     if (actionEl) {
       const action = actionEl.dataset.action ;
       if (action === 'close-modal') {
-        if (target.closest('[data-stop-prop]') && target === actionEl) {
-          // shouldn't happen since close-modal is backdrop or close button
-        }
         if (target === actionEl || actionEl.tagName === 'BUTTON') {
           this.modal = { kind: 'none' };
           this.renderModal();
+          return;
         }
-        return;
       }
 
       if (action === 'enter-landscape-fs') {
@@ -611,6 +640,12 @@ class GameApp {
         return;
       }
 
+      if (action === 'open-elements') {
+        this.modal = { kind: 'elements' };
+        this.renderModal();
+        return;
+      }
+
       if (action === 'new-run' || action === 'restart-run') {
         if (this.isTouchMobile()) {
           void this.enterMobileLandscapeFullscreen();
@@ -619,6 +654,7 @@ class GameApp {
         this.clearHoldOverlay();
         clearSavedRun();
         this.selectedEnemyId = null;
+        this.altHandMenuOpen = false;
         this.modal = { kind: 'none' };
         this.rollVersion += 1;
         soundEngine.diceRoll();
@@ -632,23 +668,40 @@ class GameApp {
         }
         this.cancelPendingCombatTimers();
         this.clearHoldOverlay();
+        this.altHandMenuOpen = false;
         this.rollVersion += 1;
         this.setRun(this.savedRun, true);
         return;
       }
 
-      if (!this.run) return;
+      if (action !== 'close-modal' && !this.run) return;
+      if (!this.run && action === 'close-modal') {
+        // Still allow non-modal clicks when title screen has no run, otherwise ignore
+      }
 
-      if (action === 'open-deck') {
+      if (this.run && action === 'open-combos') {
+        this.modal = { kind: 'combos' };
+        this.renderModal();
+        return;
+      }
+
+      if (this.run && action === 'open-deck') {
         this.modal = { kind: 'deck', dieIndex: null };
         this.renderModal();
         return;
       }
 
+      if (this.run && action === 'toggle-alt-hands') {
+        this.altHandMenuOpen = !this.altHandMenuOpen;
+        this.render(false);
+        return;
+      }
+
       // Combat actions
-      if (action === 'reroll-selected' && this.run.combat && !this.isCombatTransitioning()) {
+      if (this.run && action === 'reroll-selected' && this.run.combat && !this.isCombatTransitioning()) {
         const indices = this.run.combat.selectedDiceIndices;
         if (this.run.rerollsLeft > 0 && indices.length >= 1 && indices.length <= 5) {
+          this.altHandMenuOpen = false;
           this.rollVersion += 1;
           soundEngine.diceRoll();
           this.setRun(rerollDice(this.run, indices));
@@ -656,7 +709,29 @@ class GameApp {
         return;
       }
 
-      if (action === 'play-hand' && this.run.combat && !this.isCombatTransitioning()) {
+      if (this.run && action === 'charge-hold' && this.run.combat && !this.isCombatTransitioning()) {
+        const heldCount = this.run.combat.selectedDiceIndices.length;
+        if (heldCount > MAX_CHARGE_HOLD_DICE) return;
+        this.clearHoldOverlay();
+        this.altHandMenuOpen = false;
+        const afterCharge = chargeHoldTurn(this.run);
+        this.rollVersion += 1;
+        this.setRun(afterCharge);
+        const actions = afterCharge.combat?.lastEnemyActions ?? [];
+        playEnemyTurnVfx(this.stageBody, actions);
+        const dealtDmg = actions.some((a) => a.damageToPlayer > 0);
+        const shieldBlockedOrGained = actions.some((a) => a.blockedByShield > 0 || a.shieldGained > 0);
+        if (dealtDmg) {
+          soundEngine.attackHit();
+        } else if (shieldBlockedOrGained) {
+          soundEngine.shieldGain();
+        } else if (afterCharge.phase === 'combat') {
+          soundEngine.diceRoll();
+        }
+        return;
+      }
+
+      if (this.run && action === 'play-hand' && this.run.combat && !this.isCombatTransitioning()) {
         const maxPlay = getMaxPlayableDice(this.run);
         if (
           this.run.combat.selectedDiceIndices.length < 1 ||
@@ -669,6 +744,7 @@ class GameApp {
           living.find((x) => x.id === this.selectedEnemyId)?.id ?? living[0]?.id ?? null;
 
         this.clearHoldOverlay();
+        this.altHandMenuOpen = false;
         this.isVfxBusy = true;
         const afterAttack = resolvePlayerAttackStep(this.run, targetId);
         const summary = afterAttack.combat?.lastPlayedSummary;
@@ -710,7 +786,7 @@ class GameApp {
       }
 
       // Customize actions
-      if (action === 'install-tray' && this.run.customizeDraft) {
+      if (this.run && action === 'install-tray' && this.run.customizeDraft) {
         const d = this.run.customizeDraft;
         if (d.selectedTrayFaceId) {
           const nextDraft = installFromTray(d, d.selectedTrayFaceId, d.selectedDieIndex, d.selectedFaceIndex);
@@ -721,7 +797,7 @@ class GameApp {
         return;
       }
 
-      if (action === 'swap-face' && this.run.customizeDraft) {
+      if (this.run && action === 'swap-face' && this.run.customizeDraft) {
         const d = this.run.customizeDraft;
         const slot = d.dice[d.selectedDieIndex].faces[d.selectedFaceIndex];
         if (slot.isStarter) {
@@ -758,12 +834,12 @@ class GameApp {
         return;
       }
 
-      if (action === 'reset-draft' && this.run.customizeDraft) {
+      if (this.run && action === 'reset-draft' && this.run.customizeDraft) {
         this.setRun({ ...this.run, customizeDraft: resetCustomizeDraft(this.run.customizeDraft) });
         return;
       }
 
-      if (action === 'finish-customize' && this.run.customizeDraft) {
+      if (this.run && action === 'finish-customize' && this.run.customizeDraft) {
         if (this.run.customizeDraft.tray.length > 0) {
           this.modal = { kind: 'discard_confirm' };
           this.renderModal();
@@ -773,36 +849,56 @@ class GameApp {
         return;
       }
 
-      if (action === 'confirm-discard-finish' && this.run.customizeDraft) {
+      if (this.run && action === 'confirm-discard-finish' && this.run.customizeDraft) {
         this.modal = { kind: 'none' };
         this.setRun(finishCustomizationAndRollRoutes(this.run));
         return;
       }
 
-      if (action === 'reroll-shop') {
+      if (this.run && action === 'reroll-shop') {
         soundEngine.diceRoll();
         this.setRun(rerollShop(this.run));
         return;
       }
 
-      if (action === 'leave-shop' || action === 'leave-rest' || action === 'leave-event') {
+      if (this.run && action === 'open-rest-grind') {
+        this.modal = { kind: 'rest_skill' };
+        this.renderModal();
+        return;
+      }
+
+      if (this.run && action === 'open-rest-forge') {
+        const firstStarterIdx = Math.max(
+          0,
+          this.run.dice[0].faces.findIndex((f) => f.isStarter),
+        );
+        this.modal = { kind: 'rest_forge', dieIdx: 0, faceIdx: firstStarterIdx };
+        this.renderModal();
+        return;
+      }
+
+      if (this.run && (action === 'leave-shop' || action === 'leave-rest' || action === 'leave-event')) {
         this.setRun(advanceAfterNonCombatNode(this.run));
         return;
       }
 
-      if (action === 'cancel-boss-replace') {
+      if (this.run && action === 'cancel-boss-replace') {
         this.setRun(cancelPendingBossEquip(this.run));
         return;
       }
 
-      if (action === 'skip-boss-equip') {
+      if (this.run && action === 'skip-boss-equip') {
         soundEngine.coinClink();
         this.setRun(skipBossEquipmentForGold(this.run));
         return;
       }
 
-      if (action === 'enter-endless') {
+      if (this.run && action === 'enter-endless') {
         this.setRun(enterEndlessMode(this.run));
+        return;
+      }
+
+      if (action !== 'close-modal') {
         return;
       }
     }
@@ -824,7 +920,7 @@ class GameApp {
       return;
     }
 
-    // 3. Modal item actions (Sell / Use / Targeted pickers)
+    // 3. Modal item actions (Sell / Use / Targeted pickers / Rest Grind & Forge)
     const sellEqEl = target.closest('[data-sell-equip]')                      ;
     if (sellEqEl) {
       soundEngine.coinClink();
@@ -895,6 +991,41 @@ class GameApp {
       }
     }
 
+    const grindEl = target.closest('[data-grind-hand]')                      ;
+    if (grindEl) {
+      soundEngine.socketInstall();
+      this.modal = { kind: 'none' };
+      this.setRun(upgradeSkillAtRest(this.run, grindEl.dataset.grindHand                  ));
+      return;
+    }
+
+    if (this.modal.kind === 'rest_forge') {
+      const fDieEl = target.closest('[data-forge-die]')                      ;
+      if (fDieEl) {
+        const dieIdx = Number(fDieEl.dataset.forgeDie );
+        const die = this.run.dice[dieIdx] ?? this.run.dice[0];
+        const firstStarter = Math.max(0, die.faces.findIndex((f) => f.isStarter));
+        this.modal = { kind: 'rest_forge', dieIdx, faceIdx: firstStarter };
+        this.renderModal();
+        return;
+      }
+      const fFaceEl = target.closest('[data-forge-face]')                      ;
+      if (fFaceEl) {
+        this.modal = { ...this.modal, faceIdx: Number(fFaceEl.dataset.forgeFace ) };
+        this.renderModal();
+        return;
+      }
+      const fApplyEl = target.closest('[data-forge-apply]')                      ;
+      if (fApplyEl) {
+        const targetKind = fApplyEl.dataset.forgeApply                                               ;
+        soundEngine.socketInstall();
+        const next = forgeStarterFaceAtRest(this.run, this.modal.dieIdx, this.modal.faceIdx, targetKind);
+        this.modal = { kind: 'none' };
+        this.setRun(next);
+        return;
+      }
+    }
+
     // 4. Combat Enemy Target & Alt Hand clicks
     const enemyEl = target.closest('[data-enemy-id]')                      ;
     if (enemyEl) {
@@ -905,6 +1036,7 @@ class GameApp {
 
     const altHandEl = target.closest('[data-alt-hand]')                      ;
     if (altHandEl && this.run.combat) {
+      this.altHandMenuOpen = false;
       this.setRun(setPreferredHandOverride(this.run, altHandEl.dataset.altHand                  ));
       return;
     }
@@ -983,6 +1115,7 @@ class GameApp {
     // 7. Route / Shop / Rest / Event
     const routeEl = target.closest('[data-route-id]')                      ;
     if (routeEl) {
+      this.altHandMenuOpen = false;
       const next = selectRouteOption(this.run, routeEl.dataset.routeId );
       if (next.phase === 'combat') {
         this.rollVersion += 1;
@@ -1004,6 +1137,13 @@ class GameApp {
     if (buyConsEl) {
       soundEngine.coinClink();
       this.setRun(buyShopConsumable(this.run, Number(buyConsEl.dataset.buyCons )));
+      return;
+    }
+
+    const buyTomeEl = target.closest('[data-buy-tome]')                      ;
+    if (buyTomeEl) {
+      soundEngine.coinClink();
+      this.setRun(buyShopSkillTome(this.run, Number(buyTomeEl.dataset.buyTome )));
       return;
     }
 

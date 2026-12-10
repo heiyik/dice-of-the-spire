@@ -273,7 +273,7 @@ test('tracks consecutive combo streaks within a fight, records lastEnemyActions,
   run.combat!.enemies[0].hp = 250;
   run.combat!.enemies[0].maxHp = 250;
   run.combat!.enemies[0].intent = { type: 'attack', value: 8 };
-  // Give fixed rank-1 ruby faces so picking [0] always evaluates high_card
+  // Give fixed dice where faceIndex 1 is always rank-2 Ruby (and faceIndex 0 is rank-1 Silver Shield)
   const fixedDice: Die[] = Array.from({ length: 6 }, (_, i) => ({
     index: i,
     faces: Array.from({ length: 6 }, (__, f) => createStarterFace(i, f, 'ruby')) as Die['faces'],
@@ -282,17 +282,26 @@ test('tracks consecutive combo streaks within a fight, records lastEnemyActions,
     ...run,
     dice: fixedDice,
     shield: 3,
+    combat: {
+      ...run.combat!,
+      rolls: run.combat!.rolls.map((r, idx) => ({
+        ...r,
+        rolledFaceIndex: idx === 1 ? 0 : 1, // die 0 = 2 Ruby, die 1 = 1 Silver Shield
+      })),
+    },
   };
 
-  run = resolvePlayerAttackStep(setSelectedDice(run, [0]), run.combat!.enemies[0].id);
+  // Play die 0 (2 Ruby) + die 1 (1 Silver Shield): High Card + Fire element + 1 Shield (3+1=4)
+  run = resolvePlayerAttackStep(setSelectedDice(run, [0, 1]), run.combat!.enemies[0].id);
   assert.equal(run.combat!.lastComboHandType, 'high_card');
   assert.equal(run.combat!.comboStreak, 1);
+  assert.deepEqual(run.combat!.lastComboElements, ['fire']);
+  assert.equal(run.shield, 4);
 
-  run = resolveEnemyTurnStep(run, () => 0.5);
+  run = resolveEnemyTurnStep(run, () => 0.25); // rerolled [0,1] -> faceIndex 1 (2 Ruby)
   assert.ok(run.combat!.lastEnemyActions && run.combat!.lastEnemyActions.length >= 1);
   const firstAction = run.combat!.lastEnemyActions![0];
   assert.equal(firstAction.intentType, 'attack');
-  // Shield after high_card (0 inherent + 1 from rank-1 shield pip) plus existing shield (3) = 4 vs 8 dmg -> blocked=4, damageToPlayer=4
   assert.equal(firstAction.blockedByShield, 4);
   assert.equal(firstAction.damageToPlayer, 4);
 
@@ -313,7 +322,7 @@ test('tracks consecutive combo streaks within a fight, records lastEnemyActions,
   assert.equal(run.combat!.elemComboStreak, 0);
 });
 
-test('pre-generates 10-stage branching ActMap per act with 1-2 Shops & Rests, Elite/Boss modifiers, and Act 2 transition', () => {
+test('pre-generates 4-lane tree DAG ActMap per act with 1-2 Shops & Rests, no orphans, adjacent edges, and Act 2 transition', () => {
   for (let s = 0; s < 50; s += 1) {
     let call = 0;
     const seqRng = () => {
@@ -322,17 +331,41 @@ test('pre-generates 10-stage branching ActMap per act with 1-2 Shops & Rests, El
     };
     const r = createNewRun(100 + s, seqRng);
     assert.ok(r.actMap);
-    assert.equal(r.actMap!.nodes.length, 26); // Stage 1(1) + Stages 2..9(8*3) + Stage 10(1 Boss) = 26
-    const shops = r.actMap!.nodes.filter((n) => n.type === 'shop');
-    const rests = r.actMap!.nodes.filter((n) => n.type === 'rest');
+    const nodes = r.actMap!.nodes;
+    assert.ok(nodes.length >= 18 && nodes.length <= 34, `Unexpected node count ${nodes.length}`);
+    const byId = new Map(nodes.map((n) => [n.id, n]));
+    const shops = nodes.filter((n) => n.type === 'shop');
+    const rests = nodes.filter((n) => n.type === 'rest');
     assert.ok(shops.length >= 1 && shops.length <= 2, `Expected 1-2 shops, got ${shops.length}`);
     assert.ok(rests.length >= 1 && rests.length <= 2, `Expected 1-2 rests, got ${rests.length}`);
 
-    const eliteNodes = r.actMap!.nodes.filter((n) => n.type === 'elite');
+    // Verify no orphan nodes (every stage 2..10 node has >=1 incoming edge) & valid non-crossing lanes
+    const inDegree = new Map<string, number>();
+    for (const n of nodes) {
+      assert.ok(n.lane >= 0 && n.lane <= 3);
+      for (const nextId of n.nextIds) {
+        inDegree.set(nextId, (inDegree.get(nextId) ?? 0) + 1);
+        const nextNode = byId.get(nextId)!;
+        assert.ok(nextNode);
+        if (n.stage > 1 && nextNode.stage < 10) {
+          assert.ok(
+            Math.abs(nextNode.lane - n.lane) <= 1,
+            `Edge ${n.id}(lane ${n.lane}) -> ${nextNode.id}(lane ${nextNode.lane}) crosses >1 lane`,
+          );
+        }
+      }
+    }
+    for (const n of nodes) {
+      if (n.stage > r.actMap!.startStage) {
+        assert.ok((inDegree.get(n.id) ?? 0) >= 1, `Orphan node ${n.id}`);
+      }
+    }
+
+    const eliteNodes = nodes.filter((n) => n.type === 'elite');
     for (const en of eliteNodes) {
       assert.ok(en.stageModifierId && en.stageModifierId.startsWith('elite_'));
     }
-    const bossNode = r.actMap!.nodes.find((n) => n.stage === 10);
+    const bossNode = nodes.find((n) => n.stage === 10);
     assert.equal(bossNode?.type, 'boss');
     assert.ok(bossNode?.stageModifierId && bossNode.stageModifierId.startsWith('boss_'));
   }
@@ -343,7 +376,7 @@ test('pre-generates 10-stage branching ActMap per act with 1-2 Shops & Rests, El
   assert.equal(run.actMap!.visitedNodeIds.length, 1);
   assert.equal(run.actMap!.currentNodeId, 'map_s1_start');
 
-  // Win Stage 1 -> pick 1 face -> finish customization -> route_select for Stage 2
+  // Win Stage 1 -> pick 1 face -> finish customization -> route_select for Stage 2 (2..4 branches)
   run.combat!.enemies.forEach((e) => {
     e.hp = 0;
   });
@@ -354,7 +387,7 @@ test('pre-generates 10-stage branching ActMap per act with 1-2 Shops & Rests, El
   run = finishCustomizationAndRollRoutes(run, () => 0.2);
 
   assert.equal(run.phase, 'route_select');
-  assert.equal(run.routeOptions.length, 3);
+  assert.ok(run.routeOptions.length >= 2 && run.routeOptions.length <= 4);
   const pickedStage2 = run.routeOptions[0];
   run = selectRouteOption(run, pickedStage2.id, () => 0.2);
   assert.equal(run.stage, 2);
@@ -388,7 +421,6 @@ test('supports Elite 4-choose-2 face rewards and Boss 3-choose-1 equipment repla
   eliteRun = pickFaceReward(eliteRun, eliteRun.faceRewards[0].id);
   assert.equal(eliteRun.phase, 'face_reward');
   assert.equal(eliteRun.faceRewardPickedIds.length, 1);
-  // Toggle off & re-pick
   eliteRun = pickFaceReward(eliteRun, eliteRun.faceRewards[0].id);
   assert.equal(eliteRun.faceRewardPickedIds.length, 0);
   eliteRun = pickFaceReward(eliteRun, eliteRun.faceRewards[0].id);
@@ -444,11 +476,9 @@ test('enforces pure single-action enemy intents, 1-turn damage reduction, Undead
   const tierMod = await import('../tier');
   const mod = await import('../combat');
 
-  // Verify reduced Epic (T3) & Legendary (T4) drop weights in Act 1 Normal/Shop
   assert.equal(tierMod.TIER_WEIGHTS_BY_ACT_AND_SOURCE[1].normal[3], 35);
   assert.equal(tierMod.TIER_WEIGHTS_BY_ACT_AND_SOURCE[1].normal[4], 5);
 
-  // Verify all enemy archetypes use pure single-action intents (no heal/debuff_weak, 0 dmg on shield/DR/summon)
   for (const arch of Object.values(enMod.ENEMY_ARCHETYPES)) {
     for (const intent of arch.intents) {
       assert.ok(
@@ -462,7 +492,6 @@ test('enforces pure single-action enemy intents, 1-turn damage reduction, Undead
     }
   }
 
-  // Normal encounters across Acts 1-3 never include undead
   for (const act of [1, 2, 3]) {
     const stage = (act - 1) * 10 + 2;
     for (const rVal of [0, 0.25, 0.5, 0.75, 0.99]) {
@@ -473,11 +502,9 @@ test('enforces pure single-action enemy intents, 1-turn damage reduction, Undead
     }
   }
 
-  // Elites roll both undead (rng < 0.5) and elemental (rng >= 0.5)
   assert.equal(enMod.generateEncounterEnemies(4, true, false, () => 0.1)[0].element, 'undead');
   assert.notEqual(enMod.generateEncounterEnemies(4, true, false, () => 0.9)[0].element, 'undead');
 
-  // Damage reduction intent lasts 1 player turn & expires when enemy acts again
   let drRun = createNewRun(808, () => 0.1);
   drRun.combat!.enemies[0].hp = 100;
   drRun.combat!.enemies[0].maxHp = 100;
@@ -486,13 +513,11 @@ test('enforces pure single-action enemy intents, 1-turn damage reduction, Undead
   assert.equal(drRun.combat!.enemies[0].damageReductionTurns, 1);
   assert.equal(drRun.combat!.enemies[0].damageReductionPct, 0.35);
 
-  // Next enemy turn clears DR before executing its new intent
   drRun.combat!.enemies[0].intent = { type: 'shield', value: 0, shieldValue: 10 };
   drRun = resolveEnemyTurnStep(drRun, () => 0.1);
   assert.equal(drRun.combat!.enemies[0].damageReductionTurns, 0);
   assert.equal(drRun.combat!.enemies[0].shield, 10);
 
-  // Stage modifiers: boss_four_dice_shackle, boss_fate_lock, elite_blood_reroll
   const baseRun = createNewRun(909, () => 0.1);
   const shackleRun = startCombat(baseRun, 10, false, true, () => 0.1, 'boss_four_dice_shackle');
   assert.equal(mod.getMaxPlayableDice(shackleRun), 4);
@@ -506,6 +531,154 @@ test('enforces pure single-action enemy intents, 1-turn damage reduction, Undead
   const bloodRun = startCombat(baseRun, 4, true, false, () => 0.1, 'elite_blood_reroll');
   const afterBloodReroll = rerollDice(bloodRun, [0], () => 0.5);
   assert.equal(afterBloodReroll.hp, bloodRun.hp - 3);
+});
+
+test('supports Charge/Hold mechanic (0-4 dice held, enemy acts once, unheld reroll, x1.5 next attack)', async () => {
+  const { chargeHoldTurn } = await import('../combat');
+  let run = createNewRun(707, () => 0.1);
+  run.combat!.enemies = [{ ...run.combat!.enemies[0], hp: 120, maxHp: 120, intent: { type: 'attack', value: 5 } }];
+  run.combat!.rolls = run.combat!.rolls.map((r, i) => ({
+    ...r,
+    rolledFaceIndex: 1, // all rank 2
+    rollNonce: 1,
+    dieIndex: i,
+  }));
+  // Selecting 5 dice cannot Charge
+  const rejected5 = chargeHoldTurn(setSelectedDice(run, [0, 1, 2, 3, 4]), () => 0.7);
+  assert.equal(rejected5.combat!.turn, 1);
+  assert.equal(rejected5.combat!.chargedNextHand, false);
+
+  // Hold 2 dice ([0, 2]), chargeHoldTurn acts enemies once, rerolls [1,3,4,5], keeps [0,2] selected + chargedNextHand=true
+  const charged = chargeHoldTurn(setSelectedDice(run, [0, 2]), () => 0.7);
+  assert.equal(charged.combat!.turn, 2);
+  assert.equal(charged.hp, run.hp - 5);
+  assert.equal(charged.combat!.chargedNextHand, true);
+  assert.deepEqual(charged.combat!.selectedDiceIndices, [0, 2]);
+  assert.equal(charged.combat!.rolls[0].rollNonce, 1);
+  assert.equal(charged.combat!.rolls[2].rollNonce, 1);
+  assert.equal(charged.combat!.rolls[1].rollNonce, 2);
+  assert.equal(charged.combat!.rolls[3].rollNonce, 2);
+
+  // Preview reflects x1.5 Charge bonus & resolved attack consumes chargedNextHand
+  const preview = previewSelectedHand(charged, charged.combat!.enemies[0].id);
+  assert.ok(preview!.best.totalEffectiveDamage >= 10);
+  const afterAtk = resolvePlayerAttackStep(charged, charged.combat!.enemies[0].id);
+  assert.equal(afterAtk.combat!.chargedNextHand, false);
+
+  // Charge with 0 dice held is also allowed and rerolls all 6 dice
+  const zeroHold = chargeHoldTurn(setSelectedDice(run, []), () => 0.7);
+  assert.equal(zeroHold.combat!.chargedNextHand, true);
+  assert.equal(zeroHold.combat!.rolls.every((r) => r.rollNonce === 2), true);
+});
+
+test('resolves Full House (50% AOE + 50% random), Multi-Hit random follow-ups, Skill Tomes, Rest Grind/Forge & new archetype relics', async () => {
+  const rs = await import('../runState');
+  let run = createNewRun(818, () => 0.1);
+
+  // 1) Shop Skill Tome + Rest Grind + Rest Forge
+  run = {
+    ...run,
+    gold: 250,
+    phase: 'shop',
+    shop: {
+      equipmentOffers: [null, null, null],
+      consumableOffers: [null, null, null],
+      tomeOffers: ['two_pair', 'high_card', null],
+      rerollCost: 15,
+      freeRerollsRemaining: 0,
+    },
+  };
+  run = rs.buyShopSkillTome(run, 0);
+  assert.equal(run.handLevels.two_pair, 2);
+  assert.equal(run.shop!.tomeOffers[0], null);
+
+  run = { ...run, phase: 'rest', gold: 100 };
+  run = rs.upgradeSkillAtRest(run, 'two_pair');
+  assert.equal(run.handLevels.two_pair, 3);
+  assert.equal(run.gold, 70);
+
+  // Forge faceIndex 1 on die 0 to silver shield, and faceIndex 0 (initial rank-1 shield) to sapphire
+  run = rs.forgeStarterFaceAtRest(run, 0, 1, 'shield');
+  assert.equal(run.dice[0].faces[1].isShieldPips, true);
+  assert.deepEqual(run.dice[0].faces[1].suits, []);
+  assert.equal(run.gold, 35);
+  run = rs.forgeStarterFaceAtRest(run, 0, 0, 'sapphire');
+  assert.equal(run.dice[0].faces[0].isShieldPips, false);
+  assert.deepEqual(run.dice[0].faces[0].suits, ['sapphire']);
+  assert.equal(run.gold, 0);
+
+  // 2) Full House 50% AOE + 50% random (non-piercing) vs 2 enemies
+  const mixedFH: Die[] = [0, 1, 2, 3, 4, 5].map((i) => ({
+    index: i,
+    faces: Array.from({ length: 6 }, (_, f) => {
+      const rank = (i < 3 ? 3 : 5) as 3 | 5;
+      const suit = i % 2 === 0 ? 'ruby' : 'sapphire';
+      return { ...createStarterFace(i, f, suit), ranks: [rank], suits: [suit], isShieldPips: false };
+    }) as Die['faces'],
+  }));
+  let fhRun = startCombat({ ...run, dice: mixedFH, equipment: [] }, 1, false, false, () => 0.1);
+  fhRun.combat!.enemies = [
+    { ...fhRun.combat!.enemies[0], id: 'e1', hp: 100, maxHp: 100, shield: 10, element: 'undead' },
+    { ...fhRun.combat!.enemies[0], id: 'e2', hp: 100, maxHp: 100, shield: 0, element: 'undead' },
+  ];
+  const afterFH = resolvePlayerAttackStep(setSelectedDice(fhRun, [0, 1, 2, 3, 4]), 'e1', () => 0.99);
+  const summaryFH = afterFH.combat!.lastPlayedSummary!;
+  assert.equal(summaryFH.handType, 'full_house');
+  // Hit 1 AOE 50% (19 dmg -> e1 shield absorbs 10, 9 HP; e2 takes 19), Hit 2 random (e2 when rng=0.99 -> 19 more)
+  assert.equal(afterFH.combat!.enemies[0].shield, 0);
+  assert.equal(afterFH.combat!.enemies[0].hp, 91);
+  assert.equal(afterFH.combat!.enemies[1].hp, 62);
+  assert.equal(summaryFH.hitEvents!.length, 3);
+
+  // 3) Multi-hit Two Pair: Hit 1 hits selected e1, Hit 2 hits random living e2 (rng=0.99); echo_gauntlet adds 3rd hit
+  const twoPairDice: Die[] = [0, 1, 2, 3, 4, 5].map((i) => ({
+    index: i,
+    faces: Array.from({ length: 6 }, (_, f) => {
+      const rank = (i < 2 ? 2 : 5) as 2 | 5;
+      const suit = i % 2 === 0 ? 'ruby' : 'sapphire';
+      return { ...createStarterFace(i, f, suit), ranks: [rank], suits: [suit], isShieldPips: false };
+    }) as Die['faces'],
+  }));
+  let tpRun = startCombat(
+    { ...run, dice: twoPairDice, equipment: [getEquipmentById('echo_gauntlet')], handLevels: { ...run.handLevels, two_pair: 1 } },
+    1,
+    false,
+    false,
+    () => 0.1,
+  );
+  tpRun.combat!.enemies = [
+    { ...tpRun.combat!.enemies[0], id: 'e1', hp: 100, maxHp: 100, shield: 0, element: 'undead' },
+    { ...tpRun.combat!.enemies[0], id: 'e2', hp: 100, maxHp: 100, shield: 0, element: 'undead' },
+  ];
+  const afterTP = resolvePlayerAttackStep(setSelectedDice(tpRun, [0, 1, 2, 3]), 'e1', () => 0.99);
+  assert.equal(afterTP.combat!.lastPlayedSummary!.hitEvents!.length, 3);
+  assert.equal(afterTP.combat!.lastPlayedSummary!.hitEvents![0].enemyId, 'e1');
+  assert.equal(afterTP.combat!.lastPlayedSummary!.hitEvents![1].enemyId, 'e2');
+
+  // 4) fortress_mirror + iron_bastion_seal + prismatic_catalyst_orb
+  let mirrorRun = startCombat(
+    {
+      ...run,
+      equipment: [
+        getEquipmentById('fortress_mirror'),
+        getEquipmentById('iron_bastion_seal'),
+        getEquipmentById('prismatic_catalyst_orb'),
+      ],
+    },
+    1,
+    false,
+    false,
+    () => 0.1,
+  );
+  // prismatic_catalyst_orb auto-infuses Turn 1 weakness!
+  assert.ok(mirrorRun.combat!.activeTurnInfusedElements.length >= 1);
+  mirrorRun.combat!.enemies = [{ ...mirrorRun.combat!.enemies[0], id: 'solo', hp: 100, maxHp: 100, shield: 0, intent: { type: 'shield', value: 0, shieldValue: 5 } }];
+  mirrorRun.combat!.rolls[0] = { dieIndex: 0, rolledFaceIndex: 0, rollNonce: 1 }; // silver 1-shield on dice[0]? Wait die 0 face 0 was forged to sapphire above, forge back or test die 1 face 0!
+  mirrorRun = resolvePlayerAttackStep(setSelectedDice(mirrorRun, [1]), 'solo', () => 0.1); // die 1 face 0 is silver 1-shield (+1 shield -> Fortress Mirror reflects 2 dmg)
+  assert.ok(mirrorRun.combat!.lastPlayedSummary!.hitEvents!.some((ev) => ev.isReflect));
+  const shieldBeforeEnemy = mirrorRun.shield;
+  const afterMirrorEnemy = resolveEnemyTurnStep(mirrorRun, () => 0.1);
+  assert.equal(afterMirrorEnemy.shield, Math.floor(shieldBeforeEnemy * 0.6));
 });
 
 

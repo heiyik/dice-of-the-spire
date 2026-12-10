@@ -228,6 +228,74 @@ export const EQUIPMENT_CATALOG: EquipmentItem[] = [
       maxHpBonus: -10,
     },
   },
+  {
+    id: 'fortress_mirror',
+    tier: 2,
+    price: EQUIPMENT_PRICE_BY_TIER[2],
+    nameKey: 'equip.fortress_mirror.name',
+    descKey: 'equip.fortress_mirror.desc',
+    effects: {
+      shieldReflectRatio: 2,
+    },
+  },
+  {
+    id: 'iron_bastion_seal',
+    tier: 3,
+    price: EQUIPMENT_PRICE_BY_TIER[3],
+    nameKey: 'equip.iron_bastion_seal.name',
+    descKey: 'equip.iron_bastion_seal.desc',
+    drawbackKey: 'equip.iron_bastion_seal.drawback',
+    effects: {
+      retainShieldRatio: 0.6,
+      flatBaseDamageDelta: -1,
+    },
+  },
+  {
+    id: 'echo_gauntlet',
+    tier: 2,
+    price: EQUIPMENT_PRICE_BY_TIER[2],
+    nameKey: 'equip.echo_gauntlet.name',
+    descKey: 'equip.echo_gauntlet.desc',
+    effects: {
+      extraMultiHitEchoRatio: 0.6,
+      multiHitFlatBonus: 3,
+    },
+  },
+  {
+    id: 'twin_tempo_charm',
+    tier: 2,
+    price: EQUIPMENT_PRICE_BY_TIER[2],
+    nameKey: 'equip.twin_tempo_charm.name',
+    descKey: 'equip.twin_tempo_charm.desc',
+    effects: {
+      multiHitScalingBonus: 3,
+      multiHitShieldGain: 4,
+    },
+  },
+  {
+    id: 'elemental_conduit',
+    tier: 2,
+    price: EQUIPMENT_PRICE_BY_TIER[2],
+    nameKey: 'equip.elemental_conduit.name',
+    descKey: 'equip.elemental_conduit.desc',
+    effects: {
+      elemComboStepOverride: 0.2,
+      counterHeal: 2,
+    },
+  },
+  {
+    id: 'prismatic_catalyst_orb',
+    tier: 3,
+    price: EQUIPMENT_PRICE_BY_TIER[3],
+    nameKey: 'equip.prismatic_catalyst_orb.name',
+    descKey: 'equip.prismatic_catalyst_orb.desc',
+    drawbackKey: 'equip.prismatic_catalyst_orb.drawback',
+    effects: {
+      elementalAllDamageMult: 1.25,
+      startCombatAutoWeaknessInfuse: true,
+      nonElementalFinalMult: 0.7,
+    },
+  },
 
   // === TIER 4 ===
   {

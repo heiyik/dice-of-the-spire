@@ -9,14 +9,16 @@
             
                  
 
-export const SAVE_STORAGE_KEY = 'dice_spire_save_v4';
-export const SAVE_VERSION = 4;
+export const SAVE_STORAGE_KEY = 'dice_spire_save_v5';
+export const SAVE_VERSION = 5;
 
 export const STAGES_PER_ACT = 10;
 export const MAX_STAGES = 30;
 export const MAX_EQUIPMENT_SLOTS = 3;
 export const BASE_CONSUMABLE_SLOTS = 2;
 export const BASE_RUN_REROLLS = 2;
+export const MAX_CHARGE_HOLD_DICE = 4;
+export const CHARGE_DAMAGE_MULT = 1.5;
 export const STARTING_HP = 70;
 export const STARTING_GOLD = 60;
 export const BOSS_SKIP_EQUIP_GOLD = 60;
@@ -51,11 +53,39 @@ export const BASE_COUNTER_MULT = 1.25;
 export const LIGHT_COUNTER_MULT = 1.4;
 export const ELEMENT_COMBO_STEP = 0.1;
 
+export const HAND_LEVEL_DAMAGE_STEP                                = {
+  high_card: 2,
+  one_pair: 3,
+  two_pair: 5,
+  three_of_a_kind: 6,
+  flush: 7,
+  straight: 10,
+  full_house: 12,
+  four_of_a_kind: 16,
+  straight_flush: 22,
+  five_of_a_kind: 26,
+};
+
+export function createInitialHandLevels()                                {
+  return {
+    high_card: 1,
+    one_pair: 1,
+    two_pair: 1,
+    three_of_a_kind: 1,
+    flush: 1,
+    straight: 1,
+    full_house: 1,
+    four_of_a_kind: 1,
+    straight_flush: 1,
+    five_of_a_kind: 1,
+  };
+}
+
 export const POKER_HANDS                                             = {
   high_card: {
     type: 'high_card',
     tierOrder: 1,
-    baseDamage: 6,
+    baseDamage: 4,
     isAoe: false,
     isPiercing: false,
     hitCount: 1,
@@ -67,7 +97,7 @@ export const POKER_HANDS                                             = {
   one_pair: {
     type: 'one_pair',
     tierOrder: 2,
-    baseDamage: 9,
+    baseDamage: 7,
     isAoe: false,
     isPiercing: false,
     hitCount: 1,
@@ -91,7 +121,7 @@ export const POKER_HANDS                                             = {
   three_of_a_kind: {
     type: 'three_of_a_kind',
     tierOrder: 4,
-    baseDamage: 15,
+    baseDamage: 16,
     isAoe: false,
     isPiercing: false,
     hitCount: 1,
@@ -103,7 +133,7 @@ export const POKER_HANDS                                             = {
   flush: {
     type: 'flush',
     tierOrder: 5,
-    baseDamage: 15,
+    baseDamage: 20,
     isAoe: true,
     isPiercing: false,
     hitCount: 1,
@@ -115,7 +145,7 @@ export const POKER_HANDS                                             = {
   straight: {
     type: 'straight',
     tierOrder: 6,
-    baseDamage: 22,
+    baseDamage: 30,
     isAoe: false,
     isPiercing: true,
     hitCount: 1,
@@ -127,10 +157,11 @@ export const POKER_HANDS                                             = {
   full_house: {
     type: 'full_house',
     tierOrder: 7,
-    baseDamage: 26,
+    baseDamage: 38,
     isAoe: false,
-    isPiercing: true,
-    hitCount: 1,
+    isPiercing: false,
+    hitCount: 2,
+    isSplitAoeThenRandom: true,
     shieldGain: 0,
     healGain: 0,
     vulnerableTurns: 0,
@@ -139,7 +170,7 @@ export const POKER_HANDS                                             = {
   four_of_a_kind: {
     type: 'four_of_a_kind',
     tierOrder: 8,
-    baseDamage: 28,
+    baseDamage: 50,
     isAoe: false,
     isPiercing: false,
     hitCount: 1,
@@ -151,7 +182,7 @@ export const POKER_HANDS                                             = {
   straight_flush: {
     type: 'straight_flush',
     tierOrder: 9,
-    baseDamage: 34,
+    baseDamage: 68,
     isAoe: true,
     isPiercing: true,
     hitCount: 1,
@@ -163,7 +194,7 @@ export const POKER_HANDS                                             = {
   five_of_a_kind: {
     type: 'five_of_a_kind',
     tierOrder: 10,
-    baseDamage: 36,
+    baseDamage: 84,
     isAoe: false,
     isPiercing: false,
     hitCount: 1,
@@ -200,41 +231,58 @@ export const COMBO_STEP_BY_HAND                                = {
   five_of_a_kind: 0.4,
 };
 
-export function createStarterFace(dieIndex        , faceIndex        , suit           )          {
+export function createStarterFace(
+  dieIndex        ,
+  faceIndex        ,
+  suit            ,
+)          {
   const rank = (faceIndex + 1)             ;
   const isShieldRank = rank === 1;
+  const effectiveSuit                        = isShieldRank ? undefined : suit ?? 'ruby';
   return {
     id: `starter_d${dieIndex}_f${faceIndex}`,
-    templateId: `starter_${rank}_${suit}`,
+    templateId: isShieldRank ? `starter_${rank}_shield` : `starter_${rank}_${effectiveSuit}`,
     isStarter: true,
     isShieldPips: isShieldRank,
     tier: 0,
     nameKey: isShieldRank ? 'face.starter_shield.name' : 'face.starter.name',
     descKey: isShieldRank ? 'face.starter_shield.desc' : 'face.starter.desc',
     ranks: [rank],
-    suits: [suit],
+    suits: isShieldRank ? [] : [effectiveSuit ],
     rankKind: 'single',
-    suitKind: 'single',
+    suitKind: isShieldRank ? 'none' : 'single',
     effect: 'none',
   };
 }
 
 export function createStartingDice(rng               = Math.random)        {
+  // Exact global balance across 6 starter dice:
+  // 6 rank-1 colorless silver shield faces + 10 ruby + 10 sapphire + 10 emerald (0 topaz)
+  const dieBags                = [
+    ['ruby', 'ruby', 'sapphire', 'sapphire', 'emerald'],
+    ['ruby', 'ruby', 'sapphire', 'sapphire', 'emerald'],
+    ['ruby', 'sapphire', 'sapphire', 'emerald', 'emerald'],
+    ['ruby', 'sapphire', 'sapphire', 'emerald', 'emerald'],
+    ['ruby', 'ruby', 'sapphire', 'emerald', 'emerald'],
+    ['ruby', 'ruby', 'sapphire', 'emerald', 'emerald'],
+  ];
+  for (let i = dieBags.length - 1; i > 0; i -= 1) {
+    const raw = Math.floor(rng() * (i + 1));
+    const j = Math.max(0, Math.min(i, raw));
+    [dieBags[i], dieBags[j]] = [dieBags[j], dieBags[i]];
+  }
+
   return Array.from({ length: 6 }, (_, dieIndex) => {
-    const suits              = ['ruby', 'ruby', 'sapphire', 'sapphire', 'emerald', 'emerald'];
-    for (let i = suits.length - 1; i > 0; i -= 1) {
+    const bag = [...dieBags[dieIndex]];
+    for (let i = bag.length - 1; i > 0; i -= 1) {
       const raw = Math.floor(rng() * (i + 1));
       const j = Math.max(0, Math.min(i, raw));
-      [suits[i], suits[j]] = [suits[j], suits[i]];
+      [bag[i], bag[j]] = [bag[j], bag[i]];
     }
-    const faces = suits.map((suit, faceIndex) => createStarterFace(dieIndex, faceIndex, suit))     
-              
-              
-              
-              
-              
-              
-     ;
+    const faces = [
+      createStarterFace(dieIndex, 0),
+      ...bag.map((suit, idx) => createStarterFace(dieIndex, idx + 1, suit)),
+    ]                                                          ;
     return {
       id: `die_${dieIndex}`,
       index: dieIndex,
@@ -243,27 +291,26 @@ export function createStartingDice(rng               = Math.random)        {
   });
 }
 
-export function createVirtualDie(rank           )      {
-  const suits                                                                     = [
-    'ruby',
-    'ruby',
-    'sapphire',
-    'sapphire',
-    'emerald',
-    'emerald',
-  ];
+export function createVirtualDie(rank           , rng               = Math.random)      {
+  const isShieldRank = rank === 1;
+  const suits              = ['ruby', 'ruby', 'sapphire', 'sapphire', 'emerald', 'emerald'];
+  for (let i = suits.length - 1; i > 0; i -= 1) {
+    const raw = Math.floor(rng() * (i + 1));
+    const j = Math.max(0, Math.min(i, raw));
+    [suits[i], suits[j]] = [suits[j], suits[i]];
+  }
   const faces = suits.map((suit, faceIndex) => ({
     id: `virtual_f${faceIndex}`,
-    templateId: `virtual_${rank}_${suit}`,
+    templateId: isShieldRank ? `virtual_${rank}_shield` : `virtual_${rank}_${suit}`,
     isStarter: true,
-    isShieldPips: false,
+    isShieldPips: isShieldRank,
     tier: 0         ,
     nameKey: 'face.virtual.name',
     descKey: 'face.virtual.desc',
     ranks: [rank],
-    suits: [suit],
+    suits: isShieldRank ? [] : [suit],
     rankKind: 'single'         ,
-    suitKind: 'single'         ,
+    suitKind: isShieldRank ? ('none'         ) : ('single'         ),
     effect: 'none'         ,
   }))                                                          ;
 

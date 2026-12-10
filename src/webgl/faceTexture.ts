@@ -71,11 +71,10 @@ export function getFaceSignature(face: DieFace, isVirtual = false): string {
 
 function drawShieldShape(ctx: CanvasRenderingContext2D, x: number, y: number, r: number) {
   ctx.beginPath();
-  ctx.moveTo(x, y - r * 1.05);
-  ctx.bezierCurveTo(x + r * 0.55, y - r * 1.05, x + r * 1.0, y - r * 0.85, x + r * 1.0, y - r * 0.35);
-  ctx.bezierCurveTo(x + r * 1.0, y + r * 0.45, x + r * 0.48, y + r * 0.92, x, y + r * 1.15);
-  ctx.bezierCurveTo(x - r * 0.48, y + r * 0.92, x - r * 1.0, y + r * 0.45, x - r * 1.0, y - r * 0.35);
-  ctx.bezierCurveTo(x - r * 1.0, y - r * 0.85, x - r * 0.55, y - r * 1.05, x, y - r * 1.05);
+  ctx.moveTo(x, y - r * 1.06);
+  ctx.lineTo(x + r * 0.88, y - r * 0.92);
+  ctx.quadraticCurveTo(x + r * 0.98, y + r * 0.25, x, y + r * 1.12);
+  ctx.quadraticCurveTo(x - r * 0.98, y + r * 0.25, x - r * 0.88, y - r * 0.92);
   ctx.closePath();
 }
 
@@ -84,49 +83,58 @@ function drawShieldPip(
   x: number,
   y: number,
   radius: number,
-  suit: SuitColor,
-  isDualSplit = false,
-  secondSuit?: SuitColor,
 ) {
-  const r = radius * 1.14;
+  const r = radius * 1.16;
   ctx.save();
-  drawShieldShape(ctx, x, y + 2, r + 2.5);
-  ctx.fillStyle = 'rgba(16, 10, 6, 0.5)';
+  // Subtle drop shadow under shield
+  drawShieldShape(ctx, x + 1, y + 3, r + 2);
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.42)';
   ctx.fill();
 
-  const pal = SUIT_HEX[suit];
+  // Brushed silver-steel shield body
   drawShieldShape(ctx, x, y, r);
   ctx.save();
   ctx.clip();
-  if (isDualSplit && secondSuit) {
-    const pal2 = SUIT_HEX[secondSuit];
-    ctx.fillStyle = pal.main;
-    ctx.fillRect(x - r - 2, y - r * 1.2, r + 2, r * 2.5);
-    ctx.fillStyle = pal2.main;
-    ctx.fillRect(x, y - r * 1.2, r + 2, r * 2.5);
-  } else {
-    const grad = ctx.createRadialGradient(x - r * 0.28, y - r * 0.35, 1, x, y, r * 1.2);
-    grad.addColorStop(0, pal.highlight);
-    grad.addColorStop(0.55, pal.main);
-    grad.addColorStop(1, pal.dark);
-    ctx.fillStyle = grad;
-    ctx.fillRect(x - r - 2, y - r * 1.2, r * 2 + 4, r * 2.5);
-  }
+  const bodyGrad = ctx.createLinearGradient(x - r, y - r, x + r, y + r);
+  bodyGrad.addColorStop(0, '#ffffff');
+  bodyGrad.addColorStop(0.28, '#e2e8f0');
+  bodyGrad.addColorStop(0.62, '#94a3b8');
+  bodyGrad.addColorStop(1, '#475569');
+  ctx.fillStyle = bodyGrad;
+  ctx.fillRect(x - r - 2, y - r * 1.2, r * 2 + 4, r * 2.5);
+
+  // Subtle right-half steel shade for 3D heater shield ridge
+  ctx.fillStyle = 'rgba(30, 41, 59, 0.18)';
+  ctx.fillRect(x, y - r * 1.2, r + 2, r * 2.5);
   ctx.restore();
 
+  // Outer silver rim & inner bright steel bevel
   drawShieldShape(ctx, x, y, r);
-  ctx.strokeStyle = '#f8e6b4';
-  ctx.lineWidth = 2.4;
+  ctx.strokeStyle = '#334155';
+  ctx.lineWidth = Math.max(2, r * 0.14);
   ctx.stroke();
 
-  // Inner metallic boss / highlight ridge
+  drawShieldShape(ctx, x, y, r * 0.78);
+  ctx.strokeStyle = 'rgba(248, 250, 252, 0.85)';
+  ctx.lineWidth = Math.max(1.2, r * 0.08);
+  ctx.stroke();
+
+  // Central vertical heater crest & top specular rivets
   ctx.beginPath();
-  ctx.moveTo(x - r * 0.42, y - r * 0.48);
-  ctx.lineTo(x + r * 0.32, y - r * 0.48);
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.68)';
-  ctx.lineWidth = Math.max(1.5, r * 0.14);
+  ctx.moveTo(x, y - r * 0.65);
+  ctx.lineTo(x, y + r * 0.75);
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.78)';
+  ctx.lineWidth = Math.max(1.3, r * 0.09);
   ctx.lineCap = 'round';
   ctx.stroke();
+
+  const rivetR = Math.max(1.2, r * 0.09);
+  ctx.fillStyle = '#f8fafc';
+  for (const rx of [x - r * 0.48, x + r * 0.48]) {
+    ctx.beginPath();
+    ctx.arc(rx, y - r * 0.56, rivetR, 0, Math.PI * 2);
+    ctx.fill();
+  }
   ctx.restore();
 }
 
@@ -142,7 +150,7 @@ function drawGemPip(
   ctx.save();
   ctx.beginPath();
   ctx.arc(x, y, radius + 3, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(20, 12, 8, 0.45)';
+  ctx.fillStyle = 'rgba(20, 12, 8, 0.42)';
   ctx.fill();
 
   const drawHalf = (c: SuitColor, clipStart: number, clipEnd: number) => {
@@ -200,7 +208,7 @@ function drawSuitCornerGems(ctx: CanvasRenderingContext2D, suits: SuitColor[], s
       [size - pad, size - pad, mid, size - pad, colors[2]],
       [mid, size - pad, pad, size - pad, colors[3]],
     ];
-    ctx.lineWidth = 7;
+    ctx.lineWidth = 6;
     for (const [x1, y1, x2, y2, c] of segs) {
       ctx.strokeStyle = SUIT_HEX[c].main;
       ctx.beginPath();
@@ -209,8 +217,8 @@ function drawSuitCornerGems(ctx: CanvasRenderingContext2D, suits: SuitColor[], s
       ctx.stroke();
     }
   } else if (suits.length === 2) {
-    drawGemPip(ctx, 36, 36, 13, suits[0]);
-    drawGemPip(ctx, size - 36, 36, 13, suits[1]);
+    drawGemPip(ctx, 36, 36, 12, suits[0]);
+    drawGemPip(ctx, size - 36, 36, 12, suits[1]);
   }
 }
 
@@ -228,31 +236,64 @@ export function drawFaceCanvas(face: DieFace, isVirtual = false, size = 256): HT
 
   const S = 256;
 
+  // Noble clean tier backgrounds
   if (isVirtual) {
     const grad = ctx.createRadialGradient(128, 128, 20, 128, 128, 175);
-    grad.addColorStop(0, '#c2f0ff');
-    grad.addColorStop(1, '#4c88b8');
+    grad.addColorStop(0, '#d8f3ff');
+    grad.addColorStop(1, '#6098c8');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, S, S);
-  } else if (face.isStarter) {
+  } else if (face.isStarter || face.tier === 0) {
     const grad = ctx.createRadialGradient(115, 110, 20, 128, 128, 180);
-    grad.addColorStop(0, '#fbf3e0');
+    grad.addColorStop(0, '#fcf5e6');
     grad.addColorStop(0.7, '#efe1c1');
     grad.addColorStop(1, '#d8c39b');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, S, S);
-  } else {
-    const grad = ctx.createRadialGradient(128, 120, 18, 128, 128, 180);
-    grad.addColorStop(0, '#3a2b24');
-    grad.addColorStop(0.75, '#251a15');
-    grad.addColorStop(1, '#150e0b');
+  } else if (face.tier === 1) {
+    // Common: Satin Parchment Bronze
+    const grad = ctx.createRadialGradient(120, 112, 18, 128, 128, 178);
+    grad.addColorStop(0, '#f8efe0');
+    grad.addColorStop(0.75, '#e8d7b8');
+    grad.addColorStop(1, '#cfb388');
     ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, S, S);
+  } else if (face.tier === 2) {
+    // Rare: Porcelain Silver-Ice
+    const grad = ctx.createRadialGradient(120, 112, 18, 128, 128, 180);
+    grad.addColorStop(0, '#f4f8fd');
+    grad.addColorStop(0.7, '#dce7f5');
+    grad.addColorStop(1, '#b5c8df');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, S, S);
+  } else if (face.tier === 3) {
+    // Epic: Royal Velvet Amethyst
+    const grad = ctx.createRadialGradient(128, 120, 14, 128, 128, 180);
+    grad.addColorStop(0, '#462875');
+    grad.addColorStop(0.68, '#281548');
+    grad.addColorStop(1, '#140924');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, S, S);
+  } else {
+    // Legendary: Imperial Obsidian & Warm Gold Aura
+    const grad = ctx.createRadialGradient(128, 124, 14, 128, 128, 180);
+    grad.addColorStop(0, '#3a2815');
+    grad.addColorStop(0.55, '#1d140c');
+    grad.addColorStop(1, '#090604');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, S, S);
+
+    const aura = ctx.createRadialGradient(128, 120, 10, 128, 120, 108);
+    aura.addColorStop(0, 'rgba(253, 224, 71, 0.28)');
+    aura.addColorStop(1, 'rgba(253, 224, 71, 0)');
+    ctx.fillStyle = aura;
     ctx.fillRect(0, 0, S, S);
   }
 
-  if (face.suits.length === 2) {
+  // Dual suit clean split wash
+  if (face.suits.length === 2 && !face.isShieldPips) {
     ctx.save();
-    ctx.globalAlpha = face.isStarter ? 0.16 : 0.24;
+    ctx.globalAlpha = face.tier >= 3 ? 0.24 : 0.14;
     ctx.beginPath();
     ctx.moveTo(0, 0);
     ctx.lineTo(S, 0);
@@ -271,31 +312,92 @@ export function drawFaceCanvas(face: DieFace, isVirtual = false, size = 256): HT
     ctx.restore();
   }
 
+  // Crisp Tier-specific Border Framing
   const frameColor = TIER_FRAME_HEX[face.tier];
-  ctx.strokeStyle = frameColor;
-  ctx.lineWidth = face.isStarter ? 8 : 11;
-  ctx.strokeRect(12, 12, S - 24, S - 24);
-
-  ctx.strokeStyle = 'rgba(255, 232, 180, 0.35)';
-  ctx.lineWidth = 2;
-  ctx.strokeRect(20, 20, S - 40, S - 40);
-
-  if (face.isStarter && !isVirtual) {
-    const corners: [number, number][] = [
+  if (face.isStarter || face.tier === 0) {
+    ctx.strokeStyle = frameColor;
+    ctx.lineWidth = 7;
+    ctx.strokeRect(12, 12, S - 24, S - 24);
+  } else if (face.tier === 1) {
+    ctx.strokeStyle = '#a86e3b';
+    ctx.lineWidth = 9;
+    ctx.strokeRect(12, 12, S - 24, S - 24);
+    ctx.strokeStyle = 'rgba(255, 245, 220, 0.6)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(20, 20, S - 40, S - 40);
+  } else if (face.tier === 2) {
+    ctx.strokeStyle = '#4f6d9a';
+    ctx.lineWidth = 10;
+    ctx.strokeRect(12, 12, S - 24, S - 24);
+    ctx.strokeStyle = '#f8fafc';
+    ctx.lineWidth = 2.5;
+    ctx.strokeRect(21, 21, S - 42, S - 42);
+    // Crisp platinum L-corners
+    ctx.strokeStyle = '#60a5fa';
+    ctx.lineWidth = 3.5;
+    for (const [cx, cy, dx, dy] of [
+      [26, 26, 16, 16],
+      [230, 26, -16, 16],
+      [26, 230, 16, -16],
+      [230, 230, -16, -16],
+    ]) {
+      ctx.beginPath();
+      ctx.moveTo(cx, cy + dy);
+      ctx.lineTo(cx, cy);
+      ctx.lineTo(cx + dx, cy);
+      ctx.stroke();
+    }
+  } else if (face.tier === 3) {
+    ctx.strokeStyle = '#c084fc';
+    ctx.lineWidth = 11;
+    ctx.strokeRect(11, 11, S - 22, S - 22);
+    ctx.strokeStyle = '#f5d27a';
+    ctx.lineWidth = 2.5;
+    ctx.strokeRect(21, 21, S - 42, S - 42);
+    for (const [cx, cy] of [
       [26, 26],
       [230, 26],
       [26, 230],
       [230, 230],
-    ];
-    for (const [cx, cy] of corners) {
+    ]) {
+      ctx.fillStyle = '#fde047';
       ctx.beginPath();
-      ctx.arc(cx, cy, 4.5, 0, Math.PI * 2);
-      ctx.fillStyle = '#9c7b47';
+      ctx.moveTo(cx, cy - 7);
+      ctx.lineTo(cx + 7, cy);
+      ctx.lineTo(cx, cy + 7);
+      ctx.lineTo(cx - 7, cy);
+      ctx.closePath();
+      ctx.fill();
+    }
+  } else {
+    // T4 Legendary: triple gold crown border
+    ctx.strokeStyle = '#f59e0b';
+    ctx.lineWidth = 12;
+    ctx.strokeRect(11, 11, S - 22, S - 22);
+    ctx.strokeStyle = '#fef08a';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(21, 21, S - 42, S - 42);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.7)';
+    ctx.lineWidth = 1.4;
+    ctx.strokeRect(27, 27, S - 54, S - 54);
+    for (const [cx, cy] of [
+      [28, 28],
+      [228, 28],
+      [28, 228],
+      [228, 228],
+    ]) {
+      ctx.fillStyle = '#fef08a';
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 8);
+      ctx.lineTo(cx + 8, cy);
+      ctx.lineTo(cx, cy + 8);
+      ctx.lineTo(cx - 8, cy);
+      ctx.closePath();
       ctx.fill();
     }
   }
 
-  if (face.suits.length >= 2) {
+  if (face.suits.length >= 2 && !face.isShieldPips) {
     drawSuitCornerGems(ctx, face.suits, S);
   }
 
@@ -306,11 +408,11 @@ export function drawFaceCanvas(face: DieFace, isVirtual = false, size = 256): HT
     const rank = face.ranks[0];
     const coords = PIP_LAYOUTS[rank];
     const pipRadius = rank === 1 ? 29 : rank <= 3 ? 21 : 18;
-    const yShift = face.effect !== 'none' || face.badgeText ? -14 : 0;
+    const yShift = face.effect !== 'none' || face.badgeText ? -15 : 0;
 
     for (const [nx, ny] of coords) {
       if (face.isShieldPips) {
-        drawShieldPip(ctx, nx * S, ny * S + yShift, pipRadius, primarySuit, face.suits.length === 2, secondSuit);
+        drawShieldPip(ctx, nx * S, ny * S + yShift, pipRadius);
       } else {
         drawGemPip(ctx, nx * S, ny * S + yShift, pipRadius, primarySuit, face.suits.length === 2, secondSuit);
       }
@@ -326,35 +428,44 @@ export function drawFaceCanvas(face: DieFace, isVirtual = false, size = 256): HT
       ctx.setLineDash([]);
     }
   } else {
-    const suitPal = SUIT_HEX[primarySuit];
     ctx.save();
     if (face.isShieldPips) {
-      drawShieldShape(ctx, 128, 114, 60);
+      drawShieldShape(ctx, 128, 114, 62);
+      const crestGrad = ctx.createLinearGradient(72, 54, 184, 174);
+      crestGrad.addColorStop(0, '#ffffff');
+      crestGrad.addColorStop(0.45, '#cbd5e1');
+      crestGrad.addColorStop(1, '#475569');
+      ctx.fillStyle = crestGrad;
+      ctx.fill();
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = '#1e293b';
+      ctx.stroke();
     } else {
+      const suitPal = SUIT_HEX[primarySuit];
       ctx.beginPath();
-      ctx.arc(128, 118, 62, 0, Math.PI * 2);
+      ctx.arc(128, 118, 60, 0, Math.PI * 2);
+      const crestGrad = ctx.createRadialGradient(115, 102, 8, 128, 118, 60);
+      if (face.suits.length === 4) {
+        crestGrad.addColorStop(0, '#fff3bf');
+        crestGrad.addColorStop(0.5, '#d49017');
+        crestGrad.addColorStop(1, '#4f2264');
+      } else {
+        crestGrad.addColorStop(0, suitPal.highlight);
+        crestGrad.addColorStop(0.55, suitPal.main);
+        crestGrad.addColorStop(1, suitPal.dark);
+      }
+      ctx.fillStyle = crestGrad;
+      ctx.fill();
+      ctx.lineWidth = 3.5;
+      ctx.strokeStyle = face.tier >= 3 ? '#fef08a' : '#f3d280';
+      ctx.stroke();
     }
-    const crestGrad = ctx.createRadialGradient(115, 102, 8, 128, 118, 62);
-    if (face.suits.length === 4) {
-      crestGrad.addColorStop(0, '#fff3bf');
-      crestGrad.addColorStop(0.5, '#d49017');
-      crestGrad.addColorStop(1, '#4f2264');
-    } else {
-      crestGrad.addColorStop(0, suitPal.highlight);
-      crestGrad.addColorStop(0.55, suitPal.main);
-      crestGrad.addColorStop(1, suitPal.dark);
-    }
-    ctx.fillStyle = crestGrad;
-    ctx.fill();
-    ctx.lineWidth = 4;
-    ctx.strokeStyle = '#f3d280';
-    ctx.stroke();
 
-    ctx.fillStyle = '#fff9eb';
+    ctx.fillStyle = face.isShieldPips ? '#0f172a' : '#fff9eb';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.shadowColor = 'rgba(0,0,0,0.7)';
-    ctx.shadowBlur = 5;
+    ctx.shadowColor = face.isShieldPips ? 'rgba(255,255,255,0.65)' : 'rgba(0,0,0,0.7)';
+    ctx.shadowBlur = 4;
 
     if (face.rankKind === 'dual') {
       ctx.font = '900 44px Georgia, serif';
@@ -378,36 +489,19 @@ export function drawFaceCanvas(face: DieFace, isVirtual = false, size = 256): HT
 
   if (face.badgeText) {
     ctx.save();
-    ctx.fillStyle = 'rgba(18, 12, 10, 0.88)';
-    ctx.strokeStyle = frameColor;
+    ctx.fillStyle = face.tier >= 3 ? 'rgba(18, 10, 26, 0.92)' : 'rgba(22, 16, 12, 0.88)';
+    ctx.strokeStyle = face.tier === 4 ? '#fde047' : frameColor;
     ctx.lineWidth = 2.5;
     ctx.beginPath();
-    ctx.roundRect(48, 196, 160, 38, 10);
+    ctx.roundRect(50, 198, 156, 36, 10);
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = '#ffe9b3';
-    ctx.font = '800 22px Georgia, sans-serif';
+    ctx.fillStyle = face.tier >= 3 ? '#fef08a' : '#fff7e6';
+    ctx.font = '800 21px Georgia, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(face.badgeText, 128, 215);
-    ctx.restore();
-  }
-
-  if (face.drawback) {
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(224, 224, 12, 0, Math.PI * 2);
-    ctx.fillStyle = '#b91c1c';
-    ctx.fill();
-    ctx.strokeStyle = '#fecaca';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '900 16px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('!', 224, 225);
+    ctx.fillText(face.badgeText, 128, 216);
     ctx.restore();
   }
 

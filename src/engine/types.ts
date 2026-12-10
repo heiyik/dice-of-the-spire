@@ -56,7 +56,9 @@ export type FaceEffectType =
   | 'gold'
   | 'reroll_charge'
   | 'vulnerable'
-  | 'element_resonance';
+  | 'element_resonance'
+  | 'shield_thorns'
+  | 'echo_spark';
 
 export interface FaceDrawback {
   selfDamage?: number;
@@ -81,7 +83,7 @@ export interface DieFace {
   ranks: RankValue[];
   suits: SuitColor[];
   rankKind: 'single' | 'dual' | 'odd' | 'even' | 'wild';
-  suitKind: 'single' | 'dual' | 'wild';
+  suitKind: 'none' | 'single' | 'dual' | 'wild';
   effect: FaceEffectType;
   effectValue?: number;
   resonanceElement?: ElementType;
@@ -121,6 +123,16 @@ export interface EquipmentEffects {
   nonElementalFinalMult?: number;
   freeShopRerollPerShop?: number;
   elementalAllDamageMult?: number;
+  shieldReflectRatio?: number;
+  retainShieldRatio?: number;
+  flatBaseDamageDelta?: number;
+  extraMultiHitEchoRatio?: number;
+  multiHitFlatBonus?: number;
+  multiHitScalingBonus?: number;
+  multiHitShieldGain?: number;
+  elemComboStepOverride?: number;
+  counterHeal?: number;
+  startCombatAutoWeaknessInfuse?: boolean;
 }
 
 export interface EquipmentItem {
@@ -159,6 +171,7 @@ export interface PokerHandDefinition {
   isAoe: boolean;
   isPiercing: boolean;
   hitCount: number;
+  isSplitAoeThenRandom?: boolean;
   shieldGain: number;
   healGain: number;
   vulnerableTurns: number;
@@ -232,10 +245,13 @@ export interface TargetDamagePreview {
 
 export interface HandEvaluation {
   handType: PokerHandType;
+  handLevel: number;
+  levelBonus: number;
   baseDamage: number;
   scalingBonus: number;
   baseAoePenalty: number;
   totalMult: number;
+  chargeMult: number;
   comboStreakApplied: number;
   comboMult: number;
   elemComboStreakApplied: number;
@@ -243,12 +259,18 @@ export interface HandEvaluation {
   elemComboElement: ElementType | null;
   flatFaceDamage: number;
   shieldDamageBonus: number;
+  shieldThornsDamage: number;
   resonanceBonus: number;
   prismElementBonus: number;
   preElementDamage: number;
   isAoe: boolean;
   isPiercing: boolean;
+  isSplitAoeThenRandom: boolean;
   hitCount: number;
+  extraEchoHits: number;
+  extraEchoRatio: number;
+  multiHitFlatBonus: number;
+  extraElemComboSteps: number;
   shieldGain: number;
   healGain: number;
   goldGain: number;
@@ -259,6 +281,7 @@ export interface HandEvaluation {
   clearAllShield: boolean;
   naturalElement: ElementType | null;
   attackElements: ElementType[];
+  formingIndices: number[];
   targetPreviews: TargetDamagePreview[];
   totalEffectiveDamage: number;
 }
@@ -266,6 +289,15 @@ export interface HandEvaluation {
 export interface HandEvaluationResult {
   best: HandEvaluation;
   alternatives: HandEvaluation[];
+}
+
+export interface HitVfxEvent {
+  enemyId: string;
+  damage: number;
+  isCountered: boolean;
+  counterMult: number;
+  isAoe?: boolean;
+  isReflect?: boolean;
 }
 
 export interface LastPlayedSummary {
@@ -285,6 +317,7 @@ export interface LastPlayedSummary {
     isCountered: boolean;
     counterMult: number;
   }[];
+  hitEvents?: HitVfxEvent[];
 }
 
 export interface CombatState {
@@ -298,6 +331,9 @@ export interface CombatState {
   virtualDie: Die | null;
   selectedDiceIndices: number[];
   lastPlayedIndices: number[];
+  chargedNextHand: boolean;
+  pendingChargeBuff: boolean;
+  pendingHeldIndices: number[];
   lastComboHandType: PokerHandType | null;
   comboStreak: number;
   lastComboElements: ElementType[];
@@ -334,7 +370,7 @@ export interface RouteOption {
 export interface ActMapNode {
   id: string;
   stage: number;
-  lane: 0 | 1 | 2;
+  lane: 0 | 1 | 2 | 3;
   type: RouteNodeType;
   titleKey: string;
   descKey: string;
@@ -365,6 +401,7 @@ export interface CustomizeDraft {
 export interface ShopState {
   equipmentOffers: (EquipmentItem | null)[];
   consumableOffers: (ConsumableItem | null)[];
+  tomeOffers: (PokerHandType | null)[];
   rerollCost: number;
   freeRerollsRemaining: number;
 }
@@ -422,6 +459,7 @@ export interface RunState {
   equipment: EquipmentItem[];
   consumables: ConsumableItem[];
   scalingBonuses: Partial<Record<PokerHandType, number>>;
+  handLevels: Record<PokerHandType, number>;
   combat: CombatState | null;
   faceRewards: DieFace[];
   faceRewardPickCount: number;
