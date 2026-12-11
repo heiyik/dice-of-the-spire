@@ -246,8 +246,9 @@ export const EQUIPMENT_CATALOG                  = [
     descKey: 'equip.iron_bastion_seal.desc',
     drawbackKey: 'equip.iron_bastion_seal.drawback',
     effects: {
-      retainShieldRatio: 0.6,
-      flatBaseDamageDelta: -1,
+      startCombatShield: 4,
+      shieldGainDelta: 1,
+      flatBaseDamageDelta: -2,
     },
   },
   {
@@ -307,7 +308,7 @@ export const EQUIPMENT_CATALOG                  = [
     drawbackKey: 'equip.gambler_pocketwatch.drawback',
     effects: {
       allHandMult: 1.45,
-      maxRerollBonus: 1,
+      minRerollsPerStage: 1,
       turnEndSelfDamage: 3,
       healMultiplierDelta: -0.25,
     },
@@ -322,7 +323,7 @@ export const EQUIPMENT_CATALOG                  = [
     effects: {
       shieldDamageRatio: 0.75,
       shieldGainDelta: 3,
-      maxRerollBonus: -1,
+      maxHpBonus: -12,
     },
   },
   {

@@ -62,6 +62,11 @@ export function isRerollDisabled(run: RunState): boolean {
   return Boolean(mod?.rerollDisabled);
 }
 
+export function isChargeDisabled(run: RunState): boolean {
+  const mod = getStageModifier(run.combat?.stageModifierId);
+  return Boolean(mod?.chargeDisabled);
+}
+
 export function resolveEffectiveFace(roll: CombatDieRoll, die: Die): DieFace {
   const base = die.faces[roll.rolledFaceIndex] ?? die.faces[0];
   if (!roll.overrideRank && !roll.overrideSuit) {
@@ -97,7 +102,7 @@ export function getMaxRerolls(equipment: EquipmentItem[]): number {
   for (const eq of equipment) {
     if (eq.effects.maxRerollBonus) bonus += eq.effects.maxRerollBonus;
   }
-  return Math.max(1, BASE_RUN_REROLLS + bonus);
+  return Math.max(0, BASE_RUN_REROLLS + bonus);
 }
 
 export function applyHeal(run: RunState, rawAmount: number): { run: RunState; actualHealed: number } {
@@ -155,14 +160,11 @@ export function startCombat(
   rng: () => number = Math.random,
   stageModifierId?: StageModifierId | null,
 ): RunState {
-  const resolvedModId: StageModifierId | null =
-    stageModifierId !== undefined
+  const resolvedModId: StageModifierId | null = isBoss
+    ? stageModifierId !== undefined
       ? stageModifierId
-      : isBoss
-        ? rollStageModifier('boss', rng).id
-        : isElite
-          ? rollStageModifier('elite', rng).id
-          : null;
+      : rollStageModifier('boss', rng).id
+    : null;
   const mod = getStageModifier(resolvedModId);
   const actIdx = stage <= 10 ? 0 : stage <= 20 ? 1 : 2;
 
@@ -564,10 +566,10 @@ export function useConsumableInCombat(
 
 /**
  * Charge / Hold Turn: Player holds up to 4 selected dice for 1 turn; enemies act once,
- * all unheld dice reroll for free, and next turn player attack deals x1.5 damage.
+ * all unheld dice reroll for free, and next turn player attack deals x1.75 damage.
  */
 export function chargeHoldTurn(run: RunState, rng: () => number = Math.random): RunState {
-  if (!run.combat) return run;
+  if (!run.combat || isChargeDisabled(run)) return run;
   const held = run.combat.selectedDiceIndices;
   if (held.length > MAX_CHARGE_HOLD_DICE) {
     return run;
@@ -1093,17 +1095,12 @@ export function resolveEnemyTurnStep(run: RunState, rng: () => number = Math.ran
   }
 
   // === START NEXT PLAYER TURN ===
-  // Shield expires (or retains ratio if Iron Bastion Seal equipped)
-  let retainRatio = 0;
+  // Armor persists without cap throughout combat and clears only when exiting the stage.
   for (const eq of nextRun.equipment) {
-    if (eq.effects.retainShieldRatio) {
-      retainRatio = Math.max(retainRatio, eq.effects.retainShieldRatio);
-    }
     if (eq.effects.turnStartSelfDamage) {
       nextRun.hp = Math.max(0, nextRun.hp - eq.effects.turnStartSelfDamage);
     }
   }
-  nextRun.shield = retainRatio > 0 ? Math.floor(nextRun.shield * retainRatio) : 0;
 
   if (nextRun.hp <= 0) {
     nextRun.combat = {

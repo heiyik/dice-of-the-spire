@@ -3,6 +3,7 @@ export type ElementType = 'fire' | 'water' | 'wood' | 'light';
 export type EnemyElement = 'fire' | 'water' | 'wood' | 'undead';
 export type RankValue = 1 | 2 | 3 | 4 | 5 | 6;
 export type Tier = 1 | 2 | 3 | 4;
+export type HeroClassId = 'warrior' | 'wizard' | 'rogue';
 
 export type StageModifierDifficulty = 'elite' | 'boss';
 export type StageModifierId =
@@ -29,6 +30,7 @@ export interface StageModifier {
   nonElementalMult?: number;
   maxPlayDice?: number;
   rerollDisabled?: boolean;
+  chargeDisabled?: boolean;
   playHandSelfDamage?: number;
   shieldGainMult?: number;
 }
@@ -124,7 +126,6 @@ export interface EquipmentEffects {
   freeShopRerollPerShop?: number;
   elementalAllDamageMult?: number;
   shieldReflectRatio?: number;
-  retainShieldRatio?: number;
   flatBaseDamageDelta?: number;
   extraMultiHitEchoRatio?: number;
   multiHitFlatBonus?: number;
@@ -446,6 +447,7 @@ export interface RunStats {
 export interface RunState {
   version: number;
   seed: number;
+  heroClass: HeroClassId;
   phase: GamePhase;
   stage: number; // 1..30+
   act: 1 | 2 | 3;

@@ -5,6 +5,7 @@ import {
   chargeHoldTurn,
   getAllCombatDice,
   getMaxPlayableDice,
+  isChargeDisabled,
   rerollDice,
   resolveEnemyTurnStep,
   resolvePlayerAttackStep,
@@ -49,6 +50,7 @@ import {
 import type {
   ConsumableItem,
   ElementType,
+  HeroClassId,
   PokerHandType,
   RankValue,
   RunState,
@@ -58,6 +60,7 @@ import { toggleLocale } from './ui/i18n';
 import { renderStageBackgroundSvg } from './ui/stageBackgrounds';
 import { playAttackVfx, playEnemyTurnVfx } from './ui/vfxOverlay';
 import {
+  renderClassSelectHtml,
   renderCombatShellHtml,
   renderComboTableModalHtml,
   renderConsumableDetailModalHtml,
@@ -69,6 +72,7 @@ import {
   renderEquipModalHtml,
   renderEquipRewardHtml,
   renderEventHtml,
+  renderFaceHoldTooltipHtml,
   renderFaceRewardHtml,
   renderHelpModalHtml,
   renderItemHoldTooltipHtml,
@@ -115,6 +119,7 @@ class GameApp {
 
   private savedRun: RunState | null = loadSavedRun();
   private run: RunState | null = null;
+  private titleView: 'title' | 'class_select' = 'title';
   private mountedPhase: string = '';
   private lastBgSig = '';
 
@@ -200,11 +205,24 @@ class GameApp {
     }
   };
 
+  private findFaceById(faceId: string) {
+    if (!this.run) return null;
+    const fromRewards = this.run.faceRewards.find((f) => f.id === faceId);
+    if (fromRewards) return fromRewards;
+    const fromTray = this.run.customizeDraft?.tray.find((f) => f.id === faceId);
+    if (fromTray) return fromTray;
+    for (const d of this.run.dice) {
+      const found = d.faces.find((f) => f.id === faceId);
+      if (found) return found;
+    }
+    return null;
+  }
+
   private handleHoldPointerDown = (e: PointerEvent) => {
     if (e.button === 2) return;
     const target = e.target as HTMLElement;
-    if (target.closest('[data-buy-equip], [data-buy-cons]')) return;
-    const holdEl = target.closest('[data-hold-equip], [data-hold-cons]') as HTMLElement | null;
+    if (target.closest('[data-buy-equip], [data-buy-cons], [data-reward-face-id], [data-boss-equip-id]')) return;
+    const holdEl = target.closest('[data-hold-equip], [data-hold-cons], [data-hold-face-id]') as HTMLElement | null;
     if (!holdEl) return;
 
     this.clearItemHoldTimer();
@@ -214,6 +232,7 @@ class GameApp {
 
     const eqId = holdEl.dataset.holdEquip;
     const consId = holdEl.dataset.holdCons;
+    const faceId = holdEl.dataset.holdFaceId;
 
     this.itemHoldTimer = window.setTimeout(() => {
       this.itemHoldTimer = null;
@@ -231,8 +250,14 @@ class GameApp {
           });
           this.suppressNextClick = true;
         }
+      } else if (faceId) {
+        const face = this.findFaceById(faceId);
+        if (face) {
+          this.holdOverlayRoot.innerHTML = renderFaceHoldTooltipHtml(face);
+          this.suppressNextClick = true;
+        }
       }
-    }, 380);
+    }, 360);
   };
 
   private handleHoldPointerMove = (e: PointerEvent) => {
@@ -381,14 +406,19 @@ class GameApp {
       this.stageBody.className = '';
       this.stageBody.style.cssText = 'flex:1;display:flex;flex-direction:column;min-height:0;position:relative;z-index:2;';
 
-      if (this.mountedPhase !== 'title' || forceShellRebuild) {
+      const desiredPhase = `title_${this.titleView}`;
+      if (this.mountedPhase !== desiredPhase || forceShellRebuild) {
         this.destroy3DControllers();
-        this.stageBody.innerHTML = renderTitleBodyHtml(this.savedRun?.stage ?? null, muted, showFsHighlight);
-        const host = document.getElementById('showcase-3d-host');
-        if (host) {
-          this.showcaseCtrl = new ShowcaseDie3DController(host);
+        if (this.titleView === 'class_select') {
+          this.stageBody.innerHTML = renderClassSelectHtml(muted, showFsHighlight);
+        } else {
+          this.stageBody.innerHTML = renderTitleBodyHtml(this.savedRun?.stage ?? null, muted, showFsHighlight);
+          const host = document.getElementById('showcase-3d-host');
+          if (host) {
+            this.showcaseCtrl = new ShowcaseDie3DController(host);
+          }
         }
-        this.mountedPhase = 'title';
+        this.mountedPhase = desiredPhase;
       }
       this.renderModal();
       return;
@@ -440,11 +470,13 @@ class GameApp {
 
     // Update phase bodies
     if (run.phase === 'combat' && run.combat) {
-      const { arenaHtml, playerBarHtml, bottomHtml } = updateCombatPanelsHtml(
+      const { curseBannerHtml, arenaHtml, playerBarHtml, bottomHtml } = updateCombatPanelsHtml(
         run,
         this.selectedEnemyId,
         this.altHandMenuOpen,
       );
+      const curseSlot = document.getElementById('combat-curse-banner');
+      if (curseSlot) curseSlot.innerHTML = curseBannerHtml;
       document.getElementById('combat-arena')!.innerHTML = arenaHtml;
       document.getElementById('combat-player-bar')!.innerHTML = playerBarHtml;
       document.getElementById('combat-bottom')!.innerHTML = bottomHtml;
@@ -646,19 +678,38 @@ class GameApp {
         return;
       }
 
-      if (action === 'new-run' || action === 'restart-run') {
+      if (action === 'new-run') {
+        if (this.isTouchMobile()) {
+          void this.enterMobileLandscapeFullscreen();
+        }
+        this.cancelPendingCombatTimers();
+        this.clearHoldOverlay();
+        this.modal = { kind: 'none' };
+        this.titleView = 'class_select';
+        this.render(true);
+        return;
+      }
+
+      if (action === 'back-title') {
+        this.titleView = 'title';
+        this.render(true);
+        return;
+      }
+
+      if (action === 'restart-run') {
         if (this.isTouchMobile()) {
           void this.enterMobileLandscapeFullscreen();
         }
         this.cancelPendingCombatTimers();
         this.clearHoldOverlay();
         clearSavedRun();
+        this.savedRun = null;
+        this.run = null;
         this.selectedEnemyId = null;
         this.altHandMenuOpen = false;
         this.modal = { kind: 'none' };
-        this.rollVersion += 1;
-        soundEngine.diceRoll();
-        this.setRun(createNewRun(), true);
+        this.titleView = 'class_select';
+        this.render(true);
         return;
       }
 
@@ -710,6 +761,7 @@ class GameApp {
       }
 
       if (this.run && action === 'charge-hold' && this.run.combat && !this.isCombatTransitioning()) {
+        if (isChargeDisabled(this.run)) return;
         const heldCount = this.run.combat.selectedDiceIndices.length;
         if (heldCount > MAX_CHARGE_HOLD_DICE) return;
         this.clearHoldOverlay();
@@ -901,6 +953,25 @@ class GameApp {
       if (action !== 'close-modal') {
         return;
       }
+    }
+
+    const selectClassEl = target.closest('[data-select-class]') as HTMLElement | null;
+    if (selectClassEl) {
+      if (this.isTouchMobile()) {
+        void this.enterMobileLandscapeFullscreen();
+      }
+      const heroClass = selectClassEl.dataset.selectClass as HeroClassId;
+      this.cancelPendingCombatTimers();
+      this.clearHoldOverlay();
+      clearSavedRun();
+      this.selectedEnemyId = null;
+      this.altHandMenuOpen = false;
+      this.modal = { kind: 'none' };
+      this.titleView = 'title';
+      this.rollVersion += 1;
+      soundEngine.diceRoll();
+      this.setRun(createNewRun(Date.now(), heroClass), true);
+      return;
     }
 
     if (!this.run) return;

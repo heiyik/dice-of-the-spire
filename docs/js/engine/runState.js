@@ -3,7 +3,7 @@ import { EQUIPMENT_CATALOG, generateShopEquipmentOffers } from './catalog/equipm
 import { generateRandomEvent } from './catalog/events.js';
 import { generateFaceRewardChoices } from './catalog/faces.js';
 import { rollStageModifier } from './catalog/modifiers.js';
-import { applyHeal, getMaxRerolls, startCombat } from './combat.js';
+import { applyHeal, startCombat } from './combat.js';
 import {
   BASE_CONSUMABLE_SLOTS,
   BASE_RUN_REROLLS,
@@ -29,12 +29,14 @@ import {
                  
           
                 
+              
                 
                 
               
            
                  
 
+export const REST_HEAL50_COST = 25;
 export const REST_GRIND_COST = 30;
 export const REST_FORGE_COST = 35;
 
@@ -162,7 +164,6 @@ function generateColumnNodes(
 
   return picked.map((type, idx) => {
     const lane = lanes[idx];
-    const mod = type === 'elite' ? rollStageModifier('elite', rng) : null;
     return {
       id: `route_${nextStage}_${col}_${lane}_${type}`,
       stage: nextStage,
@@ -171,7 +172,6 @@ function generateColumnNodes(
       titleKey: `route.${type}.title`,
       descKey: `route.${type}.desc`,
       nextIds: [],
-      stageModifierId: mod?.id,
     };
   });
 }
@@ -335,7 +335,16 @@ export function generateActMap(
   };
 }
 
-export function createNewRun(seed = Date.now(), rng               = Math.random)           {
+export function createNewRun(
+  seed = Date.now(),
+  heroClassOrRng                               = 'warrior',
+  maybeRng               ,
+)           {
+  const heroClass              =
+    typeof heroClassOrRng === 'function' ? 'warrior' : heroClassOrRng;
+  const rng               =
+    typeof heroClassOrRng === 'function' ? heroClassOrRng : maybeRng ?? Math.random;
+
   const actMap = generateActMap(1, 1, rng);
   const startNode = actMap.nodes.find((n) => n.stage === 1) ?? null;
   if (startNode) {
@@ -346,6 +355,7 @@ export function createNewRun(seed = Date.now(), rng               = Math.random)
   const initialRun           = {
     version: SAVE_VERSION,
     seed,
+    heroClass,
     phase: 'combat',
     stage: 1,
     act: 1,
@@ -355,7 +365,7 @@ export function createNewRun(seed = Date.now(), rng               = Math.random)
     shield: 0,
     gold: STARTING_GOLD,
     rerollsLeft: BASE_RUN_REROLLS,
-    dice: createStartingDice(rng),
+    dice: createStartingDice(heroClass, rng),
     equipment: [],
     consumables: [],
     scalingBonuses: {},
@@ -409,9 +419,10 @@ export function advanceAfterCombatWin(run          , rng               = Math.ra
     const ownedIds = run.equipment.map((e) => e.id);
     const equipRewards = generateShopEquipmentOffers(ownedIds, run.act, 'boss', 3, rng);
     if (equipRewards.length === 0) {
-      const { nextAct, actMap, routes } = buildRouteStateForNextStage(run, rng);
+      const { nextAct, actMap, routes, hp } = buildRouteStateForNextStage(run, rng);
       return {
         ...run,
+        hp,
         gold: run.gold + BOSS_SKIP_EQUIP_GOLD,
         phase: 'route_select',
         combat: null,
@@ -587,6 +598,9 @@ export function claimBossEquipmentReward(
   if (incoming.effects.maxRerollBonus && incoming.effects.maxRerollBonus > 0) {
     nextRerolls += incoming.effects.maxRerollBonus;
   }
+  if (incoming.effects.minRerollsPerStage && incoming.effects.minRerollsPerStage > 0) {
+    nextRerolls += incoming.effects.minRerollsPerStage;
+  }
 
   const maxSlotsAfter = getMaxConsumableSlots(nextEquipment);
   while (nextConsumables.length > maxSlotsAfter) {
@@ -596,8 +610,7 @@ export function claimBossEquipmentReward(
     }
   }
 
-  const { nextAct, actMap, routes } = buildRouteStateForNextStage(run, rng);
-  return {
+  const preTransitionRun           = {
     ...run,
     maxHp: nextMaxHp,
     hp: nextHp,
@@ -605,6 +618,11 @@ export function claimBossEquipmentReward(
     rerollsLeft: nextRerolls,
     equipment: nextEquipment,
     consumables: nextConsumables,
+  };
+  const { nextAct, actMap, routes, hp } = buildRouteStateForNextStage(preTransitionRun, rng);
+  return {
+    ...preTransitionRun,
+    hp,
     equipRewards: [],
     pendingBossEquipId: null,
     phase: 'route_select',
@@ -615,9 +633,10 @@ export function claimBossEquipmentReward(
 }
 
 export function skipBossEquipmentForGold(run          , rng               = Math.random)           {
-  const { nextAct, actMap, routes } = buildRouteStateForNextStage(run, rng);
+  const { nextAct, actMap, routes, hp } = buildRouteStateForNextStage(run, rng);
   return {
     ...run,
+    hp,
     gold: run.gold + BOSS_SKIP_EQUIP_GOLD,
     equipRewards: [],
     pendingBossEquipId: null,
@@ -631,9 +650,11 @@ export function skipBossEquipmentForGold(run          , rng               = Math
 function buildRouteStateForNextStage(
   run          ,
   rng              ,
-)                                                                {
+)                                                                            {
   const nextStage = run.stage + 1;
   const nextAct = getActForStage(nextStage);
+  const transitionedHp =
+    nextAct > run.act ? applyHeal(run, Math.round(run.maxHp * 0.5)).run.hp : run.hp;
 
   let actMap = run.actMap;
   if (!actMap || nextStage < actMap.startStage || nextStage > actMap.startStage + (STAGES_PER_ACT - 1)) {
@@ -663,7 +684,7 @@ function buildRouteStateForNextStage(
         }))
       : generateRouteOptions(nextStage, rng);
 
-  return { nextAct, actMap, routes };
+  return { nextAct, actMap, routes, hp: transitionedHp };
 }
 
 export function finishCustomizationAndRollRoutes(
@@ -735,7 +756,7 @@ export function generateRouteOptions(nextStage        , rng               = Math
     type,
     titleKey: `route.${type}.title`,
     descKey: `route.${type}.desc`,
-    stageModifierId: type === 'elite' ? rollStageModifier('elite', rng).id : undefined,
+    stageModifierId: undefined,
   }));
 }
 
@@ -773,7 +794,7 @@ export function selectRouteOption(
     case 'combat':
       return startCombat(baseRun, nextStage, false, false, rng, null);
     case 'elite':
-      return startCombat(baseRun, nextStage, true, false, rng, chosen.stageModifierId);
+      return startCombat(baseRun, nextStage, true, false, rng, null);
     case 'boss':
       return startCombat(baseRun, nextStage, false, true, rng, chosen.stageModifierId);
     case 'shop':
@@ -782,7 +803,6 @@ export function selectRouteOption(
       return {
         ...baseRun,
         phase: 'rest',
-        rerollsLeft: Math.max(baseRun.rerollsLeft, getMaxRerolls(baseRun.equipment)),
       };
     case 'event':
       return { ...baseRun, phase: 'event', event: generateRandomEvent(rng) };
@@ -875,6 +895,9 @@ export function buyShopEquipment(run          , offerIndex        )           {
   let nextRerolls = run.rerollsLeft;
   if (item.effects.maxRerollBonus && item.effects.maxRerollBonus > 0) {
     nextRerolls += item.effects.maxRerollBonus;
+  }
+  if (item.effects.minRerollsPerStage && item.effects.minRerollsPerStage > 0) {
+    nextRerolls += item.effects.minRerollsPerStage;
   }
 
   return {
@@ -979,28 +1002,18 @@ export function sellConsumable(run          , instanceId        )           {
 }
 
 // === REST BASE ===
-                                                      
+                                    
 
 export function useRestOption(run          , optionId              )           {
-  const costs                               = { light: 20, deep: 45, feast: 55 };
-  const cost = costs[optionId];
-  if (run.gold < cost) return run;
+  const cost = REST_HEAL50_COST;
+  if (optionId !== 'heal50' || run.gold < cost) return run;
 
   let nextRun           = {
     ...run,
     gold: run.gold - cost,
     stats: { ...run.stats, goldSpent: run.stats.goldSpent + cost },
   };
-
-  if (optionId === 'light') {
-    nextRun = applyHeal(nextRun, Math.round(nextRun.maxHp * 0.3)).run;
-  } else if (optionId === 'deep') {
-    nextRun = applyHeal(nextRun, Math.round(nextRun.maxHp * 0.75)).run;
-  } else {
-    nextRun = { ...nextRun, maxHp: nextRun.maxHp + 12 };
-    nextRun = applyHeal(nextRun, Math.round(nextRun.maxHp * 0.5)).run;
-  }
-
+  nextRun = applyHeal(nextRun, Math.round(nextRun.maxHp * 0.5)).run;
   return nextRun;
 }
 

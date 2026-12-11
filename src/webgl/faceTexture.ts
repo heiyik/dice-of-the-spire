@@ -217,8 +217,8 @@ function drawSuitCornerGems(ctx: CanvasRenderingContext2D, suits: SuitColor[], s
       ctx.stroke();
     }
   } else if (suits.length === 2) {
-    drawGemPip(ctx, 36, 36, 12, suits[0]);
-    drawGemPip(ctx, size - 36, 36, 12, suits[1]);
+    drawGemPip(ctx, 38, 38, 14, suits[0]);
+    drawGemPip(ctx, size - 38, 38, 14, suits[1]);
   }
 }
 
@@ -293,7 +293,7 @@ export function drawFaceCanvas(face: DieFace, isVirtual = false, size = 256): HT
   // Dual suit clean split wash
   if (face.suits.length === 2 && !face.isShieldPips) {
     ctx.save();
-    ctx.globalAlpha = face.tier >= 3 ? 0.24 : 0.14;
+    ctx.globalAlpha = face.tier >= 3 ? 0.30 : 0.20;
     ctx.beginPath();
     ctx.moveTo(0, 0);
     ctx.lineTo(S, 0);
@@ -407,8 +407,52 @@ export function drawFaceCanvas(face: DieFace, isVirtual = false, size = 256): HT
   if (face.rankKind === 'single') {
     const rank = face.ranks[0];
     const coords = PIP_LAYOUTS[rank];
-    const pipRadius = rank === 1 ? 29 : rank <= 3 ? 21 : 18;
-    const yShift = face.effect !== 'none' || face.badgeText ? -15 : 0;
+    const hasBanner = Boolean(face.badgeText) || face.effect !== 'none';
+    const pipRadius = face.isShieldPips
+      ? rank === 1
+        ? 31
+        : rank <= 3
+          ? 23
+          : 19
+      : rank === 1
+        ? 29
+        : rank <= 3
+          ? 21
+          : 18;
+    const yShift = hasBanner ? -22 : 0;
+
+    // Effect visual halos behind pips for instant recognition at a glance
+    if (face.effect === 'aoe' || face.effect === 'abyss_aoe') {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(128, 122 + yShift, 68, 0, Math.PI * 2);
+      ctx.strokeStyle = face.effect === 'abyss_aoe' ? '#f43f5e' : '#f97316';
+      ctx.lineWidth = 4.5;
+      ctx.setLineDash([10, 6]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    } else if (face.effect === 'mult_damage') {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(128, 122 + yShift, 64, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(239, 68, 68, 0.14)';
+      ctx.fill();
+      ctx.strokeStyle = '#ef4444';
+      ctx.lineWidth = 3.5;
+      ctx.stroke();
+      ctx.restore();
+    } else if (face.effect === 'shield_thorns') {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(128, 122 + yShift, 66, 0, Math.PI * 2);
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth = 3.5;
+      ctx.setLineDash([6, 6]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
 
     for (const [nx, ny] of coords) {
       if (face.isShieldPips) {
@@ -420,9 +464,9 @@ export function drawFaceCanvas(face: DieFace, isVirtual = false, size = 256): HT
 
     if (face.suits.length === 4) {
       ctx.beginPath();
-      ctx.arc(128, 128 + yShift, 52, 0, Math.PI * 2);
+      ctx.arc(128, 128 + yShift, 54, 0, Math.PI * 2);
       ctx.strokeStyle = '#ffd666';
-      ctx.lineWidth = 3;
+      ctx.lineWidth = 3.5;
       ctx.setLineDash([8, 6]);
       ctx.stroke();
       ctx.setLineDash([]);
@@ -430,21 +474,21 @@ export function drawFaceCanvas(face: DieFace, isVirtual = false, size = 256): HT
   } else {
     ctx.save();
     if (face.isShieldPips) {
-      drawShieldShape(ctx, 128, 114, 62);
-      const crestGrad = ctx.createLinearGradient(72, 54, 184, 174);
+      drawShieldShape(ctx, 128, 110, 66);
+      const crestGrad = ctx.createLinearGradient(68, 48, 188, 174);
       crestGrad.addColorStop(0, '#ffffff');
       crestGrad.addColorStop(0.45, '#cbd5e1');
       crestGrad.addColorStop(1, '#475569');
       ctx.fillStyle = crestGrad;
       ctx.fill();
-      ctx.lineWidth = 4;
+      ctx.lineWidth = 4.5;
       ctx.strokeStyle = '#1e293b';
       ctx.stroke();
     } else {
       const suitPal = SUIT_HEX[primarySuit];
       ctx.beginPath();
-      ctx.arc(128, 118, 60, 0, Math.PI * 2);
-      const crestGrad = ctx.createRadialGradient(115, 102, 8, 128, 118, 60);
+      ctx.arc(128, 112, 64, 0, Math.PI * 2);
+      const crestGrad = ctx.createRadialGradient(115, 96, 8, 128, 112, 64);
       if (face.suits.length === 4) {
         crestGrad.addColorStop(0, '#fff3bf');
         crestGrad.addColorStop(0.5, '#d49017');
@@ -456,7 +500,7 @@ export function drawFaceCanvas(face: DieFace, isVirtual = false, size = 256): HT
       }
       ctx.fillStyle = crestGrad;
       ctx.fill();
-      ctx.lineWidth = 3.5;
+      ctx.lineWidth = 4;
       ctx.strokeStyle = face.tier >= 3 ? '#fef08a' : '#f3d280';
       ctx.stroke();
     }
@@ -464,44 +508,47 @@ export function drawFaceCanvas(face: DieFace, isVirtual = false, size = 256): HT
     ctx.fillStyle = face.isShieldPips ? '#0f172a' : '#fff9eb';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.shadowColor = face.isShieldPips ? 'rgba(255,255,255,0.65)' : 'rgba(0,0,0,0.7)';
-    ctx.shadowBlur = 4;
+    ctx.shadowColor = face.isShieldPips ? 'rgba(255,255,255,0.75)' : 'rgba(0,0,0,0.8)';
+    ctx.shadowBlur = 5;
 
     if (face.rankKind === 'dual') {
-      ctx.font = '900 44px Georgia, serif';
-      ctx.fillText(`${face.ranks[0]}/${face.ranks[1]}`, 128, 118);
+      ctx.font = '900 48px Georgia, serif';
+      ctx.fillText(`${face.ranks[0]}/${face.ranks[1]}`, 128, 113);
     } else if (face.rankKind === 'odd') {
-      ctx.font = '900 32px Georgia, serif';
-      ctx.fillText('1·3·5', 128, 112);
-      ctx.font = '700 18px sans-serif';
-      ctx.fillText('ODD', 128, 142);
+      ctx.font = '900 36px Georgia, serif';
+      ctx.fillText('1·3·5', 128, 104);
+      ctx.font = '800 18px sans-serif';
+      ctx.fillText('ODD', 128, 136);
     } else if (face.rankKind === 'even') {
-      ctx.font = '900 32px Georgia, serif';
-      ctx.fillText('2·4·6', 128, 112);
-      ctx.font = '700 18px sans-serif';
-      ctx.fillText('EVEN', 128, 142);
+      ctx.font = '900 36px Georgia, serif';
+      ctx.fillText('2·4·6', 128, 104);
+      ctx.font = '800 18px sans-serif';
+      ctx.fillText('EVEN', 128, 136);
     } else {
-      ctx.font = '900 38px Georgia, serif';
-      ctx.fillText('★1-6', 128, 120);
+      ctx.font = '900 42px Georgia, serif';
+      ctx.fillText('★1-6', 128, 114);
     }
     ctx.restore();
   }
 
   if (face.badgeText) {
     ctx.save();
-    ctx.fillStyle = face.tier >= 3 ? 'rgba(18, 10, 26, 0.92)' : 'rgba(22, 16, 12, 0.88)';
-    ctx.strokeStyle = face.tier === 4 ? '#fde047' : frameColor;
-    ctx.lineWidth = 2.5;
+    ctx.fillStyle = face.tier >= 3 ? 'rgba(14, 8, 22, 0.95)' : 'rgba(18, 14, 12, 0.92)';
+    ctx.strokeStyle = face.tier === 4 ? '#fde047' : face.tier === 3 ? '#d8b4fe' : frameColor;
+    ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.roundRect(50, 198, 156, 36, 10);
+    ctx.roundRect(28, 186, 200, 48, 12);
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = face.tier >= 3 ? '#fef08a' : '#fff7e6';
-    ctx.font = '800 21px Georgia, sans-serif';
+    ctx.fillStyle = face.tier >= 3 ? '#fef08a' : '#ffffff';
+    ctx.font = '900 26px Georgia, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(face.badgeText, 128, 216);
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.85)';
+    ctx.strokeText(face.badgeText, 128, 211);
+    ctx.fillText(face.badgeText, 128, 211);
     ctx.restore();
   }
 

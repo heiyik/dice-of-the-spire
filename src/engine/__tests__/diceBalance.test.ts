@@ -11,51 +11,83 @@ import {
   quatRotateVec3,
 } from '../../webgl/math3d';
 
-test('6 starting dice have 6 colorless silver rank-1 shield faces and 10/10/10 R/B/G colored faces (0 topaz)', () => {
-  const diceA = createStartingDice(() => 0.1);
-  const diceB = createStartingDice(() => 0.9);
-  assert.equal(diceA.length, 6);
-
-  let shieldCount = 0;
-  const globalSuitCounts: Record<SuitColor, number> = {
-    ruby: 0,
-    sapphire: 0,
-    emerald: 0,
-    topaz: 0,
-  };
-
-  for (const die of diceA) {
+test('starting dice match Warrior, Wizard, and Rogue class matrices', () => {
+  // 1. Warrior: rank 3 is silver shield, rank 1 is colored, 10/10/10 R/B/G
+  const warA = createStartingDice('warrior', () => 0.1);
+  const warB = createStartingDice('warrior', () => 0.9);
+  assert.equal(warA.length, 6);
+  let warShields = 0;
+  const warSuits: Record<SuitColor, number> = { ruby: 0, sapphire: 0, emerald: 0, topaz: 0 };
+  for (const die of warA) {
     assert.equal(die.faces.length, 6);
-    const ranks = die.faces.map((f) => f.ranks[0]).sort((a, b) => a - b);
-    assert.deepEqual(ranks, [1, 2, 3, 4, 5, 6]);
-
+    assert.deepEqual(
+      die.faces.map((f) => f.ranks[0]).sort((a, b) => a - b),
+      [1, 2, 3, 4, 5, 6],
+    );
     for (const face of die.faces) {
       assert.equal(face.isStarter, true);
-      if (face.ranks[0] === 1) {
+      if (face.ranks[0] === 3) {
         assert.equal(face.isShieldPips, true);
         assert.equal(face.suitKind, 'none');
         assert.deepEqual(face.suits, []);
-        shieldCount += 1;
+        warShields += 1;
       } else {
         assert.ok(!face.isShieldPips);
-        assert.equal(face.suitKind, 'single');
         assert.equal(face.suits.length, 1);
-        globalSuitCounts[face.suits[0]] += 1;
+        warSuits[face.suits[0]] += 1;
       }
     }
   }
+  assert.equal(warShields, 6);
+  assert.deepEqual(warSuits, { ruby: 10, sapphire: 10, emerald: 10, topaz: 0 });
+  assert.notEqual(
+    warA.flatMap((d) => d.faces.map((f) => f.suits[0] ?? 'silver')).join(','),
+    warB.flatMap((d) => d.faces.map((f) => f.suits[0] ?? 'silver')).join(','),
+  );
 
-  assert.equal(shieldCount, 6);
-  assert.deepEqual(globalSuitCounts, {
-    ruby: 10,
-    sapphire: 10,
-    emerald: 10,
-    topaz: 0,
-  });
+  // 2. Wizard: rank 1 silver shield, 15 ruby + 15 sapphire (0 emerald, 0 topaz)
+  const wiz = createStartingDice('wizard', () => 0.35);
+  let wizShields = 0;
+  const wizSuits: Record<SuitColor, number> = { ruby: 0, sapphire: 0, emerald: 0, topaz: 0 };
+  for (const die of wiz) {
+    assert.deepEqual(
+      die.faces.map((f) => f.ranks[0]).sort((a, b) => a - b),
+      [1, 2, 3, 4, 5, 6],
+    );
+    for (const face of die.faces) {
+      if (face.ranks[0] === 1) {
+        assert.equal(face.isShieldPips, true);
+        wizShields += 1;
+      } else {
+        assert.ok(!face.isShieldPips);
+        wizSuits[face.suits[0]] += 1;
+      }
+    }
+  }
+  assert.equal(wizShields, 6);
+  assert.deepEqual(wizSuits, { ruby: 15, sapphire: 15, emerald: 0, topaz: 0 });
 
-  const suitsA = diceA.flatMap((d) => d.faces.map((f) => f.suits[0] ?? 'silver')).join(',');
-  const suitsB = diceB.flatMap((d) => d.faces.map((f) => f.suits[0] ?? 'silver')).join(',');
-  assert.notEqual(suitsA, suitsB);
+  // 3. Rogue: 3->2 & 5->4 ([1 shield, 2, 2, 4, 4, 6]), 10/10/10 R/B/G
+  const rogue = createStartingDice('rogue', () => 0.55);
+  let rogueShields = 0;
+  const rogueSuits: Record<SuitColor, number> = { ruby: 0, sapphire: 0, emerald: 0, topaz: 0 };
+  for (const die of rogue) {
+    assert.deepEqual(
+      die.faces.map((f) => f.ranks[0]).sort((a, b) => a - b),
+      [1, 2, 2, 4, 4, 6],
+    );
+    for (const face of die.faces) {
+      if (face.ranks[0] === 1) {
+        assert.equal(face.isShieldPips, true);
+        rogueShields += 1;
+      } else {
+        assert.ok(!face.isShieldPips);
+        rogueSuits[face.suits[0]] += 1;
+      }
+    }
+  }
+  assert.equal(rogueShields, 6);
+  assert.deepEqual(rogueSuits, { ruby: 10, sapphire: 10, emerald: 10, topaz: 0 });
 });
 
 test('WebGL quaternions orient every face to +Y/+Z and ray-die intersection identifies all 6 faces', () => {

@@ -59,6 +59,7 @@ export const STAGE_MODIFIERS                                         = {
     nameKey: 'mod.boss_fate_lock.name',
     descKey: 'mod.boss_fate_lock.desc',
     rerollDisabled: true,
+    chargeDisabled: true,
   },
   boss_blood_toll: {
     id: 'boss_blood_toll',

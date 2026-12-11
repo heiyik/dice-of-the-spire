@@ -8,6 +8,7 @@
     "build:itch": "node scripts/build.mjs --zip",
     "build:pages": "npm run build && rm -rf docs && cp -r dist docs && touch docs/.nojekyll",
     "test": "node scripts/build.mjs --tests && node --test dist/js/engine/__tests__/*.test.js",
+    "sim": "npm run build && node scripts/simulate.mjs",
     "preview": "python3 -m http.server 4173 --directory dist"
   }
 }

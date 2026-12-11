@@ -492,7 +492,7 @@ test('shield-pip faces are colorless silver, grant 1:1 shield, and stay transpar
   assert.equal(dualRes.shieldGain, 5);
 });
 
-test('computes consecutive same-element combo multiplier (+0.1/hit), handLevels, Charge x1.5, and new faces/relics', () => {
+test('computes consecutive same-element combo multiplier (+0.1/hit), handLevels, Charge x1.75, and new faces/relics', () => {
   const ctx = makeBaseCtx([makeEnemy('e1', 'undead', 200)]);
 
   // 1st Fire play: primes element combo at x1.0
@@ -527,13 +527,13 @@ test('computes consecutive same-element combo multiplier (+0.1/hit), handLevels,
   assert.equal(fire3SameSkill.elemComboStreakApplied, 3);
   assert.equal(fire3SameSkill.totalEffectiveDamage, Math.round(7 * 1.15 * 1.2));
 
-  // handLevels Lv.3 high_card (4 + 2*2 = 8) + isCharged (x1.5) => 12
+  // handLevels Lv.3 high_card (4 + 2*2 = 8) + isCharged (x1.75) => 14
   const chargedLv3 = evaluateHand([makeFixedFace(2, 'ruby')], {
     ...ctx,
     handLevels: { high_card: 3 },
     isCharged: true,
   }).best;
-  assert.equal(chargedLv3.totalEffectiveDamage, 12);
+  assert.equal(chargedLv3.totalEffectiveDamage, 14);
 
   // elemental_conduit raises streak step to +0.20 (+1.2 on 2nd Fire hit -> round(7 * 1.2) = 8)
   const conduitFire = evaluateHand([makeFixedFace(3, 'ruby'), makeFixedFace(3, 'ruby')], {
