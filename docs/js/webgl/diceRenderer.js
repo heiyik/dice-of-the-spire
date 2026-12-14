@@ -322,10 +322,9 @@ function getOrUploadFaceTexture(bundle          , face         , isVirtual      
   gl.bindTexture(gl.TEXTURE_2D, tex);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, imgCanvas);
-  gl.generateMipmap(gl.TEXTURE_2D);
 
   bundle.texCache.set(sig, tex);
   return tex;
@@ -524,6 +523,7 @@ export class CombatDice3DController {
           dice        = [];
           rolls                  = [];
           selected              = new Set();
+          chargedNextHand = false;
           rigs              = [];
           lastPrevTime = performance.now();
 
@@ -587,10 +587,51 @@ export class CombatDice3DController {
     }
   }
 
-         update(dice       , rolls                 , selectedIndices          , _rollVersion        ) {
+         getDiceScreenPositions(relativeToEl             )                                               {
+    const cRect = this.canvas.getBoundingClientRect();
+    const rRect = relativeToEl.getBoundingClientRect();
+    if (cRect.width <= 0 || cRect.height <= 0) return [];
+
+    if (this.bundle) {
+      const m = this.viewProj;
+      const out                                               = [];
+      for (const rig of this.rigs) {
+        const wx = rig.curX;
+        const wy = rig.curY + 0.12;
+        const wz = 0;
+        const cx = m[0] * wx + m[4] * wy + m[8] * wz + m[12];
+        const cy = m[1] * wx + m[5] * wy + m[9] * wz + m[13];
+        const cw = m[3] * wx + m[7] * wy + m[11] * wz + m[15];
+        if (Math.abs(cw) < 1e-4) continue;
+        const ndcX = cx / cw;
+        const ndcY = cy / cw;
+        const sx = cRect.left - rRect.left + ((ndcX + 1) * 0.5) * cRect.width;
+        const sy = cRect.top - rRect.top + ((1 - ndcY) * 0.5) * cRect.height;
+        out.push({ dieIndex: rig.dieIndex, x: sx, y: sy });
+      }
+      return out;
+    }
+
+    const n = Math.max(1, this.dice.length);
+    const slotW = cRect.width / n;
+    return this.dice.map((_, i) => ({
+      dieIndex: i,
+      x: cRect.left - rRect.left + slotW * (i + 0.5),
+      y: cRect.top - rRect.top + cRect.height * 0.5,
+    }));
+  }
+
+         update(
+    dice       ,
+    rolls                 ,
+    selectedIndices          ,
+    _rollVersion        ,
+    chargedNextHand = false,
+  ) {
     this.dice = dice;
     this.rolls = rolls;
     this.selected = new Set(selectedIndices);
+    this.chargedNextHand = chargedNextHand;
 
     const count = dice.length;
     const spacing = count >= 7 ? 1.66 : 1.88;
@@ -815,12 +856,15 @@ export class CombatDice3DController {
 
     for (const rig of this.rigs) {
       if (rig.isAnimating) {
-        rig.animT = Math.min(1, rig.animT + dt * 2.15);
+        rig.animT = Math.min(1, rig.animT + dt * 2.05);
         const t = rig.animT;
         const ease = 1 - Math.pow(1 - t, 3);
         rig.curQuat = quatSlerp(rig.startQuat, rig.targetQuat, ease);
-        const arcY = Math.sin(t * Math.PI) * 1.1;
-        rig.curY += (rig.targetY + arcY - rig.curY) * 0.35;
+        const arcY =
+          t < 0.72
+            ? Math.sin((t / 0.72) * Math.PI) * 1.18
+            : Math.sin(((t - 0.72) / 0.28) * Math.PI) * 0.28;
+        rig.curY += (rig.targetY + arcY - rig.curY) * 0.36;
         if (t >= 1) {
           rig.isAnimating = false;
           rig.curQuat = rig.targetQuat;
@@ -857,7 +901,7 @@ export class CombatDice3DController {
       gl.uniform3f(this.bundle.uRimDir, -4, 4, -3);
       gl.uniform3f(this.bundle.uCamPos, this.camPos[0], this.camPos[1], this.camPos[2]);
 
-      // Ground shadows & selection rings
+      // Ground shadows & luminous Hold/Charge rings
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, this.bundle.whiteTex);
       gl.uniform1i(this.bundle.uTex, 0);
@@ -867,23 +911,47 @@ export class CombatDice3DController {
         const die = this.dice[rig.dieIndex];
         if (!die) continue;
 
-        // Shadow disc
-        const shModel = mat4FromQuatTransScale(quatIdentity(), [rig.curX, -0.6, 0], 1);
+        // Height-responsive shadow disc
+        const shScale = Math.max(0.66, 1.0 - Math.max(0, rig.curY) * 0.24);
+        const shModel = mat4FromQuatTransScale(quatIdentity(), [rig.curX, -0.6, 0], shScale);
         gl.uniformMatrix4fv(this.bundle.uModel, false, shModel);
-        gl.uniform1f(this.bundle.uAlpha, 0.34);
+        gl.uniform1f(this.bundle.uAlpha, Math.max(0.16, 0.36 * shScale));
         gl.uniform3f(this.bundle.uTint, 0.04, 0.02, 0.01);
         bindMeshAttributes(this.bundle, this.bundle.shadowMesh.vbo, this.bundle.shadowMesh.ibo);
         gl.drawElements(gl.TRIANGLES, this.bundle.shadowMesh.indexCount, gl.UNSIGNED_SHORT, 0);
 
-        // Selection ring
-        if (this.selected.has(rig.dieIndex) || die.isVirtual) {
-          const ringModel = mat4FromQuatTransScale(quatIdentity(), [rig.curX, -0.58, 0], 1);
+        const isSel = this.selected.has(rig.dieIndex);
+        if (isSel || die.isVirtual) {
+          const pulse = Math.sin(now * 0.007 + rig.dieIndex * 0.8);
+          const ringScale = isSel ? 1.02 + pulse * 0.055 : 0.98;
+          const ringModel = mat4FromQuatTransScale(quatIdentity(), [rig.curX, -0.58, 0], ringScale);
           gl.uniformMatrix4fv(this.bundle.uModel, false, ringModel);
-          gl.uniform1f(this.bundle.uAlpha, this.selected.has(rig.dieIndex) ? 0.92 : 0.32);
-          if (die.isVirtual) gl.uniform3f(this.bundle.uTint, 0.43, 0.91, 1.0);
-          else gl.uniform3f(this.bundle.uTint, 0.96, 0.78, 0.35);
+          gl.uniform1f(this.bundle.uAlpha, isSel ? 0.82 + pulse * 0.14 : 0.34);
+          if (die.isVirtual && !isSel) {
+            gl.uniform3f(this.bundle.uTint, 0.43, 0.91, 1.0);
+          } else if (this.chargedNextHand && isSel) {
+            gl.uniform3f(this.bundle.uTint, 0.99, 0.94, 0.56);
+          } else {
+            gl.uniform3f(this.bundle.uTint, 0.98, 0.8, 0.32);
+          }
           bindMeshAttributes(this.bundle, this.bundle.ringMesh.vbo, this.bundle.ringMesh.ibo);
           gl.drawElements(gl.TRIANGLES, this.bundle.ringMesh.indexCount, gl.UNSIGNED_SHORT, 0);
+
+          if (isSel) {
+            const outerModel = mat4FromQuatTransScale(
+              quatIdentity(),
+              [rig.curX, -0.585, 0],
+              1.18 + pulse * 0.07,
+            );
+            gl.uniformMatrix4fv(this.bundle.uModel, false, outerModel);
+            gl.uniform1f(this.bundle.uAlpha, this.chargedNextHand ? 0.54 : 0.38);
+            if (this.chargedNextHand) {
+              gl.uniform3f(this.bundle.uTint, 0.42, 0.92, 1.0);
+            } else {
+              gl.uniform3f(this.bundle.uTint, 1.0, 0.86, 0.44);
+            }
+            gl.drawElements(gl.TRIANGLES, this.bundle.ringMesh.indexCount, gl.UNSIGNED_SHORT, 0);
+          }
         }
       }
 
@@ -899,8 +967,14 @@ export class CombatDice3DController {
         const effFaces            = die.faces.map((f, idx) =>
           idx === roll.rolledFaceIndex ? resolveEffectiveFace(roll, die) : f,
         );
+        const isSel = this.selected.has(rig.dieIndex);
+        const dieTint       = isSel
+          ? this.chargedNextHand
+            ? [1.1, 1.07, 0.95]
+            : [1.06, 1.04, 0.98]
+          : [1, 1, 1];
         const model = mat4FromQuatTransScale(rig.curQuat, [rig.curX, rig.curY, 0], 1);
-        drawDieWithBundle(this.bundle, effFaces, Boolean(die.isVirtual), model, die.isVirtual ? 0.88 : 1.0);
+        drawDieWithBundle(this.bundle, effFaces, Boolean(die.isVirtual), model, die.isVirtual ? 0.88 : 1.0, dieTint);
       }
     } else {
       // 2D fallback renderer if WebGL unavailable
@@ -924,7 +998,7 @@ export class CombatDice3DController {
           const x = slotW * i + (slotW - size) / 2;
           const y = (h - size) / 2 - (this.selected.has(i) ? size * 0.14 : 0);
           if (this.selected.has(i)) {
-            ctx.strokeStyle = '#f5c55a';
+            ctx.strokeStyle = this.chargedNextHand ? '#38bdf8' : '#f5c55a';
             ctx.lineWidth = 6;
             ctx.strokeRect(x - 4, y - 4, size + 8, size + 8);
           }

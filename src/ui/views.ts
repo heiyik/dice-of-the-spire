@@ -43,6 +43,8 @@ import type {
   RouteNodeType,
   RunState,
 } from '../engine/types';
+import { renderHeroSpriteHtml } from '../assets/heroSprites';
+import { renderPixelStatusIconHtml } from '../assets/iconSprites';
 import { renderFaceToDataUrl } from '../webgl/faceTexture';
 import {
   getConsumableEffectChips,
@@ -196,7 +198,7 @@ export function renderClassSelectHtml(muted: boolean, showFsPrompt = false): str
           return `
             <div class="parchment-panel class-card" style="--class-accent:${cls.accentColor}">
               <div class="class-card-head">
-                <span class="class-emblem">${cls.icon}</span>
+                <span class="class-emblem">${renderHeroSpriteHtml(cls.id, 'full')}</span>
                 <div style="min-width:0;text-align:left">
                   <h3 class="class-card-name">${escapeHtml(t(cls.nameKey))}</h3>
                   <div class="class-card-desc">${escapeHtml(t(cls.descKey))}</div>
@@ -260,11 +262,11 @@ export function renderTopHudHtml(run: RunState, muted: boolean, showFsHighlight 
 
   return `
     <div class="hud-group">
-      <div class="hud-stat hud-class-pill" title="${escapeHtml(t(clsDef.descKey))}"><span>${clsDef.icon}</span><span class="hud-legend-text">${escapeHtml(t(clsDef.nameKey))}</span></div>
-      <div class="hud-stat" title="${escapeHtml(actTitle)}"><span>🏰</span><span>${escapeHtml(stageLabel)}</span></div>
+      <div class="hud-stat hud-class-pill" title="${escapeHtml(t(clsDef.descKey))}">${renderHeroSpriteHtml(clsDef.id, 'avatar', 'hud-hero-avatar')}<span class="hud-legend-text">${escapeHtml(t(clsDef.nameKey))}</span></div>
+      <div class="hud-stat" title="${escapeHtml(actTitle)}">${renderPixelStatusIconHtml('stage', 'hud-px-icon')}<span>${escapeHtml(stageLabel)}</span></div>
       ${hudHpHtml}
-      <div class="hud-stat hud-reroll-stat" title="${escapeHtml(t('common.rerolls'))}"><span>🎲</span><span>${run.rerollsLeft}</span></div>
-      <div class="hud-stat" style="color:#fde047"><span>🪙</span><span>${run.gold}g</span></div>
+      <div class="hud-stat hud-reroll-stat" title="${escapeHtml(t('common.rerolls'))}">${renderPixelStatusIconHtml('reroll', 'hud-px-icon')}<span>${run.rerollsLeft}</span></div>
+      <div class="hud-stat" style="color:#fde047">${renderPixelStatusIconHtml('gold', 'hud-px-icon')}<span>${run.gold}g</span></div>
     </div>
     <div class="hud-group hud-center">
       <div class="hud-slots" title="${escapeHtml(t('common.equip_slots', { count: run.equipment.length }))}">${equipHtml}</div>
@@ -283,7 +285,7 @@ export function renderTopHudHtml(run: RunState, muted: boolean, showFsHighlight 
 
 function formatIntentBadgeHtml(intent: EnemyIntent, attackBonus: number, weakTurns: number, stunned: boolean): string {
   if (stunned) {
-    return `<span class="intent-badge defend" title="${escapeHtml(t('combat.stun_badge'))}">💫 <span>0</span></span>`;
+    return `<span class="intent-badge defend" data-status-tip="stunned" title="${escapeHtml(t('combat.stun_badge'))}">${renderIntentIconSvg('stunned')}<span>0</span></span>`;
   }
   const weakFactor = weakTurns > 0 ? 0.75 : 1;
   const atkVal = Math.max(1, Math.round((intent.value + attackBonus) * weakFactor));
@@ -377,21 +379,21 @@ export function updateCombatPanelsHtml(
             <span class="elem-pill elem-${enemy.element}">${ELEM_ICON[enemy.element]} ${escapeHtml(t(`elem.${enemy.element}`))}</span>
           </div>
           <div class="enemy-art-wrap">
-            ${renderEnemySvg(enemy.artworkId, enemy.element)}
+            ${renderEnemySvg(enemy.artworkId, enemy.element, enemy.templateId, enemy.isBoss)}
             ${
               dmgPreview && !isDead
-                ? `<div style="position:absolute;top:0;right:0;padding:0.14em 0.42em;border-radius:4px;background:${dmgPreview.isCountered ? '#d97706' : '#991b1b'};color:#fff;font-size:0.78em;font-weight:800;border:1px solid #fde68a">-${dmgPreview.effectiveDamage}${dmgPreview.isCountered ? ` ×${dmgPreview.counterMult}` : ''}</div>`
+                ? `<div class="enemy-dmg-preview ${dmgPreview.isCountered ? 'crit' : ''}">-${dmgPreview.effectiveDamage}${dmgPreview.isCountered ? ` ×${dmgPreview.counterMult}` : ''}</div>`
                 : ''
             }
           </div>
           ${enemyBarHtml}
           <div class="enemy-footer">
             ${formatIntentBadgeHtml(enemy.intent, enemy.attackBonus, enemy.weakTurns, enemy.stunned)}
-            <div style="display:flex;gap:0.2em">
-              ${enemy.attackBonus > 0 ? `<span class="tier-badge tier-4">+${enemy.attackBonus}⚔</span>` : ''}
-              ${enemy.damageReductionTurns > 0 ? `<span class="tier-badge tier-2">${escapeHtml(t('combat.dr_badge', { pct: Math.round((enemy.damageReductionPct || 0.35) * 100) }))}</span>` : ''}
-              ${enemy.vulnerableTurns > 0 ? `<span class="tier-badge tier-3">${escapeHtml(t('combat.vuln_badge', { turns: enemy.vulnerableTurns }))}</span>` : ''}
-              ${enemy.weakTurns > 0 ? `<span class="tier-badge tier-1">${escapeHtml(t('combat.weak_badge', { turns: enemy.weakTurns }))}</span>` : ''}
+            <div class="status-badges-row">
+              ${enemy.attackBonus > 0 ? `<span class="status-icon-badge tier-4" data-status-tip="attack_bonus" data-status-val="+${enemy.attackBonus}">${renderPixelStatusIconHtml('attack_bonus')}<span>+${enemy.attackBonus}</span></span>` : ''}
+              ${enemy.damageReductionTurns > 0 ? `<span class="status-icon-badge tier-2" data-status-tip="damage_reduction" data-status-val="-${Math.round((enemy.damageReductionPct || 0.35) * 100)}%">${renderPixelStatusIconHtml('damage_reduction')}<span>-${Math.round((enemy.damageReductionPct || 0.35) * 100)}%</span></span>` : ''}
+              ${enemy.vulnerableTurns > 0 ? `<span class="status-icon-badge tier-3" data-status-tip="vulnerable" data-status-val="${enemy.vulnerableTurns}T">${renderPixelStatusIconHtml('vulnerable')}<span>${escapeHtml(t('combat.vuln_badge', { turns: enemy.vulnerableTurns }))}</span></span>` : ''}
+              ${enemy.weakTurns > 0 ? `<span class="status-icon-badge tier-1" data-status-tip="weak" data-status-val="${enemy.weakTurns}T">${renderPixelStatusIconHtml('weak')}<span>${escapeHtml(t('combat.weak_badge', { turns: enemy.weakTurns }))}</span></span>` : ''}
             </div>
           </div>
         </div>
@@ -413,33 +415,35 @@ export function updateCombatPanelsHtml(
     `<div class="player-hp-text">♥ ${escapeHtml(t('combat.player_hp_label'))} ${run.hp} / ${run.maxHp}${run.shield > 0 ? ` <span class="armor-inline-val">+${run.shield}🛡</span>` : ''}</div>`,
   );
 
+  const heroCls = run.heroClass ?? 'warrior';
   const playerBarHtml = `
+    ${renderHeroSpriteHtml(heroCls, 'avatar', 'combat-hero-avatar')}
     <span class="player-turn-pill">${escapeHtml(t('combat.turn', { turn: combat.turn }))}</span>
     ${playerBarTrack}
-    ${combat.chargedNextHand ? `<span class="charge-pill">${escapeHtml(t('combat.charge_active'))}</span>` : ''}
+    ${combat.chargedNextHand ? `<span class="charge-pill status-clickable" data-status-tip="charged" data-status-val="×1.75">${renderPixelStatusIconHtml('charged')}<span>${escapeHtml(t('combat.charge_active'))}</span></span>` : ''}
     ${
       combat.lastComboHandType && combat.comboStreak >= 1
-        ? `<span class="combo-pill">🔥 ${escapeHtml(
+        ? `<span class="combo-pill status-clickable" data-status-tip="combo" data-status-val="+${nextComboPct}%">${renderPixelStatusIconHtml('combo')}<span>${escapeHtml(
             t('combat.combo_ready', {
               streak: combat.comboStreak,
               hand: t(`hand.${combat.lastComboHandType}`),
               pct: nextComboPct,
             }),
-          )}</span>`
+          )}</span></span>`
         : ''
     }
     ${
       firstComboEl && combat.elemComboStreak >= 1
-        ? `<span class="elem-combo-pill elem-${firstComboEl}">${ELEM_ICON[firstComboEl]} ${escapeHtml(
+        ? `<span class="elem-combo-pill elem-${firstComboEl} status-clickable" data-status-tip="elem_combo" data-status-val="×${(1 + combat.elemComboStreak * 0.1).toFixed(1)}">${renderPixelStatusIconHtml('elem_combo')}<span>${escapeHtml(
             t('combat.elem_combo_ready', {
               elem: t(`elem.${firstComboEl}`),
               streak: combat.elemComboStreak,
             }),
-          )}</span>`
+          )}</span></span>`
         : ''
     }
-    ${combat.playerWeakTurns > 0 ? `<span class="tier-badge tier-4">${escapeHtml(t('combat.weak_badge', { turns: combat.playerWeakTurns }))}</span>` : ''}
-    ${combat.activeTurnInfusedElements.map((el) => `<span class="elem-pill elem-${el}">${ELEM_ICON[el]} ${escapeHtml(t(`elem.${el}`))}</span>`).join('')}
+    ${combat.playerWeakTurns > 0 ? `<span class="status-icon-badge tier-4" data-status-tip="weak" data-status-val="${combat.playerWeakTurns}T">${renderPixelStatusIconHtml('weak')}<span>${escapeHtml(t('combat.weak_badge', { turns: combat.playerWeakTurns }))}</span></span>` : ''}
+    ${combat.activeTurnInfusedElements.map((el) => `<span class="elem-pill elem-${el} status-clickable" data-status-tip="infused" data-status-val="${escapeHtml(t(`elem.${el}`))}">${renderPixelStatusIconHtml(`infused_${el}`)}<span>${escapeHtml(t(`elem.${el}`))}</span></span>`).join('')}
   `;
 
   const maxDice = getMaxPlayableDice(run);
@@ -740,12 +744,35 @@ export function updateCustomizePanelsHtml(draft: CustomizeDraft) {
       <div style="font-size:0.8em;font-weight:800;margin-bottom:0.28em">${escapeHtml(t('custom.net_title', { idx: draft.selectedDieIndex + 1 }))} · 🔍 ${escapeHtml(t('ui.hold_for_details'))}</div>
       <div class="net-grid">${netHtml}</div>
     </div>
-    <div style="padding:0.46em 0.6em;border-radius:6px;background:rgba(255,252,242,0.75);border:1px solid var(--brass-dark);display:flex;justify-content:space-between;align-items:center;gap:0.55em" data-hold-face-id="${escapeHtml(activeSlot.id)}">
-      <div style="font-size:0.82em;flex:1;min-width:0">
-        <div style="font-weight:800;margin-bottom:0.2em">${activeSlot.isStarter ? `🔒 ${escapeHtml(t(activeSlot.nameKey))}` : `✨ ${escapeHtml(t(activeSlot.nameKey))}`}</div>
-        ${renderEffectChipsHtml(getFaceEffectChips(activeSlot, locale), true)}
+    <div class="face-compare-card">
+      <div class="face-compare-cols">
+        <div class="face-compare-slot current" data-hold-face-id="${escapeHtml(activeSlot.id)}">
+          <div class="face-compare-label">${escapeHtml(t('custom.compare_old'))}</div>
+          <div style="display:flex;align-items:center;gap:0.42em">
+            <img src="${renderFaceToDataUrl(activeSlot)}" alt="${escapeHtml(t(activeSlot.nameKey))}" class="face-thumb" style="width:2.7em;height:2.7em" />
+            <div style="min-width:0;font-size:0.76em">
+              <div style="font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${activeSlot.isStarter ? `🔒 ${escapeHtml(t(activeSlot.nameKey))}` : `✨ ${escapeHtml(t(activeSlot.nameKey))}`}</div>
+              ${renderEffectChipsHtml(getFaceEffectChips(activeSlot, locale), true)}
+            </div>
+          </div>
+        </div>
+        ${
+          selectedTrayFace
+            ? `<div class="face-compare-arrow" aria-hidden="true">➔</div>
+               <div class="face-compare-slot incoming" data-hold-face-id="${escapeHtml(selectedTrayFace.id)}">
+                 <div class="face-compare-label new-tag">${escapeHtml(t('custom.compare_new'))}</div>
+                 <div style="display:flex;align-items:center;gap:0.42em">
+                   <img src="${renderFaceToDataUrl(selectedTrayFace)}" alt="${escapeHtml(t(selectedTrayFace.nameKey))}" class="face-thumb" style="width:2.7em;height:2.7em" />
+                   <div style="min-width:0;font-size:0.76em">
+                     <div style="font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><span class="tier-badge tier-${selectedTrayFace.tier}" style="margin-right:0.2em">T${selectedTrayFace.tier}</span>${escapeHtml(t(selectedTrayFace.nameKey))}</div>
+                     ${renderEffectChipsHtml(getFaceEffectChips(selectedTrayFace, locale), true)}
+                   </div>
+                 </div>
+               </div>`
+            : ''
+        }
       </div>
-      <div style="display:flex;flex-direction:column;gap:0.35em;flex-shrink:0">
+      <div class="face-compare-actions">
         ${selectedTrayFace ? `<button class="brass-btn" data-action="install-tray">⬇ ${escapeHtml(t('custom.install_here'))}</button>` : ''}
         <button class="ghost-btn" style="color:var(--ink-dark);background:rgba(38,24,15,0.12)" data-action="swap-face">${escapeHtml(swapBtnLabel)}</button>
       </div>
@@ -1554,6 +1581,22 @@ export function renderFaceHoldTooltipHtml(face: DieFace): string {
       ${renderEffectChipsHtml(getFaceEffectChips(face, locale))}
       <p style="font-size:0.88em;line-height:1.45">${escapeHtml(t(face.descKey))}</p>
       ${face.drawbackKey ? `<div class="drawback-box">${escapeHtml(t('common.drawback_prefix'))}${escapeHtml(t(face.drawbackKey))}</div>` : ''}
+    </div>
+  `;
+}
+
+export function renderStatusTooltipHtml(statusKey: string, statusVal = ''): string {
+  const nameKey = `status.${statusKey}.name`;
+  const descKey = `status.${statusKey}.desc`;
+  const iconKey = statusKey === 'infused' ? 'infused_fire' : statusKey;
+  return `
+    <div class="parchment-panel hold-tooltip-card">
+      <div style="display:flex;align-items:center;gap:0.55em">
+        ${renderPixelStatusIconHtml(iconKey, 'status-tip-icon')}
+        <h3 style="font-family:var(--font-serif);font-size:1.05em">${escapeHtml(t(nameKey))}</h3>
+        ${statusVal ? `<span class="tier-badge tier-4" style="margin-left:auto">${escapeHtml(statusVal)}</span>` : ''}
+      </div>
+      <p style="font-size:0.86em;line-height:1.45">${escapeHtml(t(descKey, { val: statusVal || '' }))}</p>
     </div>
   `;
 }

@@ -1,4 +1,5 @@
 import { soundEngine } from './audio/soundEngine';
+import { preloadCoreAssets } from './assets/assetsGenerator';
 import { CONSUMABLE_CATALOG } from './engine/catalog/consumables';
 import { getEquipmentById } from './engine/catalog/equipment';
 import {
@@ -6,6 +7,7 @@ import {
   getAllCombatDice,
   getMaxPlayableDice,
   isChargeDisabled,
+  previewSelectedHand,
   rerollDice,
   resolveEnemyTurnStep,
   resolvePlayerAttackStep,
@@ -56,8 +58,8 @@ import type {
   RunState,
   SuitColor,
 } from './engine/types';
-import { toggleLocale } from './ui/i18n';
-import { renderStageBackgroundSvg } from './ui/stageBackgrounds';
+import { t, toggleLocale } from './ui/i18n';
+import { AmbientBgController } from './ui/stageBackgrounds';
 import { playAttackVfx, playEnemyTurnVfx } from './ui/vfxOverlay';
 import {
   renderClassSelectHtml,
@@ -83,6 +85,7 @@ import {
   renderRouteSelectHtml,
   renderRunEndHtml,
   renderShopHtml,
+  renderStatusTooltipHtml,
   renderTargetedConsumableModalHtml,
   renderTitleBodyHtml,
   renderTopHudHtml,
@@ -116,6 +119,7 @@ class GameApp {
   private stageBody!: HTMLElement;
   private modalRoot!: HTMLElement;
   private holdOverlayRoot!: HTMLElement;
+  private hoverTooltipRoot!: HTMLElement;
 
   private savedRun: RunState | null = loadSavedRun();
   private run: RunState | null = null;
@@ -139,7 +143,9 @@ class GameApp {
   private holdPointerId: number | null = null;
   private suppressNextClick = false;
   private suppressResetTimer: number | null = null;
+  private activeHoverEl: HTMLElement | null = null;
 
+  private bgCtrl: AmbientBgController | null = null;
   private showcaseCtrl: ShowcaseDie3DController | null = null;
   private combatCtrl: CombatDice3DController | null = null;
   private customizerCtrl: CustomizerDie3DController | null = null;
@@ -155,6 +161,7 @@ class GameApp {
           <div id="stage-body" class="stage-body"></div>
           <div id="modal-root"></div>
           <div id="hold-overlay-root" class="hold-overlay-root"></div>
+          <div id="hover-tooltip-root" class="hover-tooltip-root"></div>
         </main>
       </div>
     `;
@@ -165,9 +172,15 @@ class GameApp {
     this.stageBody = document.getElementById('stage-body')!;
     this.modalRoot = document.getElementById('modal-root')!;
     this.holdOverlayRoot = document.getElementById('hold-overlay-root')!;
+    this.hoverTooltipRoot = document.getElementById('hover-tooltip-root')!;
+
+    this.bgCtrl = new AmbientBgController(this.stageBg);
+    preloadCoreAssets();
 
     this.root.addEventListener('click', this.handleClick);
     this.root.addEventListener('pointerdown', this.handleHoldPointerDown);
+    this.root.addEventListener('pointerover', this.handleMouseHoverIn);
+    this.root.addEventListener('pointerout', this.handleMouseHoverOut);
     window.addEventListener('pointermove', this.handleHoldPointerMove);
     window.addEventListener('pointerup', this.handleHoldPointerEnd);
     window.addEventListener('pointercancel', this.handleHoldPointerEnd);
@@ -196,11 +209,88 @@ class GameApp {
     if (this.holdOverlayRoot) {
       this.holdOverlayRoot.innerHTML = '';
     }
+    this.clearHoverTooltip();
   }
+
+  private clearHoverTooltip() {
+    this.activeHoverEl = null;
+    if (this.hoverTooltipRoot) {
+      this.hoverTooltipRoot.innerHTML = '';
+    }
+  }
+
+  private buildTooltipHtmlForEl(holdEl: HTMLElement): string {
+    const eqId = holdEl.dataset.holdEquip;
+    const consId = holdEl.dataset.holdCons;
+    const faceId = holdEl.dataset.holdFaceId;
+    const statusKey = holdEl.dataset.statusTip;
+    const statusVal = holdEl.dataset.statusVal ?? '';
+
+    if (eqId) {
+      const eq = getEquipmentById(eqId);
+      return renderItemHoldTooltipHtml(eq);
+    }
+    if (consId) {
+      const tmpl = CONSUMABLE_CATALOG.find((c) => c.id === consId);
+      if (tmpl) {
+        return renderItemHoldTooltipHtml({ ...tmpl, instanceId: 'preview' });
+      }
+    }
+    if (faceId) {
+      const face = this.findFaceById(faceId);
+      if (face) return renderFaceHoldTooltipHtml(face);
+    }
+    if (statusKey) {
+      return renderStatusTooltipHtml(statusKey, statusVal);
+    }
+    return '';
+  }
+
+  private positionHoverTooltip(anchorEl: HTMLElement) {
+    const stageEl = this.stageBg.parentElement;
+    if (!stageEl || !this.hoverTooltipRoot) return;
+    const sRect = stageEl.getBoundingClientRect();
+    const aRect = anchorEl.getBoundingClientRect();
+    const card = this.hoverTooltipRoot.firstElementChild as HTMLElement | null;
+    if (!card) return;
+    const cw = card.offsetWidth || 260;
+    const ch = card.offsetHeight || 120;
+    let left = aRect.left - sRect.left + aRect.width * 0.5 - cw * 0.5;
+    left = Math.max(8, Math.min(sRect.width - cw - 8, left));
+    let top = aRect.bottom - sRect.top + 8;
+    if (top + ch > sRect.height - 8) {
+      top = Math.max(8, aRect.top - sRect.top - ch - 8);
+    }
+    card.style.position = 'absolute';
+    card.style.left = `${Math.round(left)}px`;
+    card.style.top = `${Math.round(top)}px`;
+  }
+
+  private handleMouseHoverIn = (e: PointerEvent) => {
+    if (e.pointerType !== 'mouse') return;
+    if (this.holdOverlayRoot && this.holdOverlayRoot.innerHTML !== '') return;
+    const target = e.target as HTMLElement;
+    const holdEl = target.closest(
+      '[data-hold-equip], [data-hold-cons], [data-hold-face-id], [data-status-tip]',
+    ) as HTMLElement | null;
+    if (!holdEl || holdEl === this.activeHoverEl) return;
+    const html = this.buildTooltipHtmlForEl(holdEl);
+    if (!html) return;
+    this.activeHoverEl = holdEl;
+    this.hoverTooltipRoot.innerHTML = html;
+    this.positionHoverTooltip(holdEl);
+  };
+
+  private handleMouseHoverOut = (e: PointerEvent) => {
+    if (e.pointerType !== 'mouse' || !this.activeHoverEl) return;
+    const related = e.relatedTarget as HTMLElement | null;
+    if (related && this.activeHoverEl.contains(related)) return;
+    this.clearHoverTooltip();
+  };
 
   private handleHoldContextMenu = (e: MouseEvent) => {
     const target = e.target as HTMLElement;
-    if (target.closest('[data-hold-equip], [data-hold-cons]')) {
+    if (target.closest('[data-hold-equip], [data-hold-cons], [data-status-tip]')) {
       e.preventDefault();
     }
   };
@@ -222,7 +312,9 @@ class GameApp {
     if (e.button === 2) return;
     const target = e.target as HTMLElement;
     if (target.closest('[data-buy-equip], [data-buy-cons], [data-reward-face-id], [data-boss-equip-id]')) return;
-    const holdEl = target.closest('[data-hold-equip], [data-hold-cons], [data-hold-face-id]') as HTMLElement | null;
+    const holdEl = target.closest(
+      '[data-hold-equip], [data-hold-cons], [data-hold-face-id], [data-status-tip]',
+    ) as HTMLElement | null;
     if (!holdEl) return;
 
     this.clearItemHoldTimer();
@@ -230,32 +322,14 @@ class GameApp {
     this.holdDownX = e.clientX;
     this.holdDownY = e.clientY;
 
-    const eqId = holdEl.dataset.holdEquip;
-    const consId = holdEl.dataset.holdCons;
-    const faceId = holdEl.dataset.holdFaceId;
-
     this.itemHoldTimer = window.setTimeout(() => {
       this.itemHoldTimer = null;
       if (this.holdPointerId === null) return;
-      if (eqId) {
-        const eq = getEquipmentById(eqId);
-        this.holdOverlayRoot.innerHTML = renderItemHoldTooltipHtml(eq);
+      const html = this.buildTooltipHtmlForEl(holdEl);
+      if (html) {
+        this.clearHoverTooltip();
+        this.holdOverlayRoot.innerHTML = html;
         this.suppressNextClick = true;
-      } else if (consId) {
-        const tmpl = CONSUMABLE_CATALOG.find((c) => c.id === consId);
-        if (tmpl) {
-          this.holdOverlayRoot.innerHTML = renderItemHoldTooltipHtml({
-            ...tmpl,
-            instanceId: 'preview',
-          });
-          this.suppressNextClick = true;
-        }
-      } else if (faceId) {
-        const face = this.findFaceById(faceId);
-        if (face) {
-          this.holdOverlayRoot.innerHTML = renderFaceHoldTooltipHtml(face);
-          this.suppressNextClick = true;
-        }
       }
     }, 360);
   };
@@ -390,7 +464,7 @@ class GameApp {
     const sig = `${act}|${phase}|${isBoss ? 1 : 0}`;
     if (this.lastBgSig !== sig) {
       this.lastBgSig = sig;
-      this.stageBg.innerHTML = renderStageBackgroundSvg(act, phase, isBoss);
+      this.bgCtrl?.setScene(act, phase, isBoss);
     }
   }
 
@@ -482,7 +556,13 @@ class GameApp {
       document.getElementById('combat-bottom')!.innerHTML = bottomHtml;
 
       const allDice = getAllCombatDice(run);
-      this.combatCtrl?.update(allDice, run.combat.rolls, run.combat.selectedDiceIndices, this.rollVersion);
+      this.combatCtrl?.update(
+        allDice,
+        run.combat.rolls,
+        run.combat.selectedDiceIndices,
+        this.rollVersion,
+        run.combat.chargedNextHand,
+      );
     } else if (run.phase === 'face_reward') {
       this.stageBody.innerHTML = renderFaceRewardHtml(
         run.faceRewards,
@@ -795,6 +875,14 @@ class GameApp {
         const targetId =
           living.find((x) => x.id === this.selectedEnemyId)?.id ?? living[0]?.id ?? null;
 
+        const selectedIndices = [...this.run.combat.selectedDiceIndices];
+        const preview = previewSelectedHand(this.run, targetId);
+        const allPts = this.combatCtrl?.getDiceScreenPositions(this.stageBody) ?? [];
+        const playedDiePoints = selectedIndices
+          .map((idx) => allPts.find((p) => p.dieIndex === idx))
+          .filter((p): p is { dieIndex: number; x: number; y: number } => Boolean(p))
+          .map((p) => ({ x: p.x, y: p.y }));
+
         this.clearHoldOverlay();
         this.altHandMenuOpen = false;
         this.isVfxBusy = true;
@@ -807,7 +895,13 @@ class GameApp {
         }
 
         this.setRun(afterAttack);
-        playAttackVfx(this.stageBody, summary);
+        playAttackVfx(this.stageBody, summary, {
+          playedDiePoints,
+          handTitle: preview ? t(`hand.${preview.best.handType}`) : undefined,
+          comboMult: preview?.best.comboMult,
+          elemComboMult: preview?.best.elemComboMult,
+          chargeMult: preview?.best.chargeMult,
+        });
 
         const allDead = afterAttack.combat?.enemies.every((e) => e.hp <= 0) ?? false;
         if (afterAttack.phase === 'combat' && afterAttack.combat && !allDead) {
@@ -1097,7 +1191,22 @@ class GameApp {
       }
     }
 
-    // 4. Combat Enemy Target & Alt Hand clicks
+    // 4. Combat Status Badges (touch tap), Enemy Target & Alt Hand clicks
+    const statusTipEl = target.closest('[data-status-tip]') as HTMLElement | null;
+    if (statusTipEl && this.isTouchMobile()) {
+      const html = this.buildTooltipHtmlForEl(statusTipEl);
+      if (html) {
+        this.clearHoverTooltip();
+        this.holdOverlayRoot.innerHTML = html;
+        window.setTimeout(() => {
+          if (this.holdPointerId === null) {
+            this.holdOverlayRoot.innerHTML = '';
+          }
+        }, 2200);
+        return;
+      }
+    }
+
     const enemyEl = target.closest('[data-enemy-id]') as HTMLElement | null;
     if (enemyEl) {
       this.selectedEnemyId = enemyEl.dataset.enemyId!;

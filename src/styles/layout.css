@@ -56,10 +56,13 @@
   opacity: 0.92;
 }
 
-.stage-bg-svg {
+.stage-bg-svg,
+.stage-bg-canvas {
   width: 100%;
   height: 100%;
   display: block;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
 }
 
 .boss-bg-sigil {
