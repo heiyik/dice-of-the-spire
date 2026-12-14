@@ -97,17 +97,21 @@
   display: none;
   position: fixed;
   inset: 0;
-  z-index: 9999;
-  background: rgba(16, 10, 7, 0.96);
+  z-index: 9998;
+  background: rgba(16, 10, 7, 0.97);
   align-items: center;
   justify-content: center;
   padding: 24px;
   text-align: center;
 }
 
-@media (orientation: portrait) and (max-width: 900px) {
-  .rotate-overlay.active {
-    display: flex;
+.rotate-overlay.active {
+  display: flex;
+}
+
+@media (orientation: portrait) and (pointer: coarse), (orientation: portrait) and (max-width: 900px) {
+  .rotate-overlay {
+    display: flex !important;
   }
 }
 
@@ -133,6 +137,72 @@
 @keyframes tilt-phone {
   0%, 100% { transform: rotate(0deg); }
   50% { transform: rotate(90deg); }
+}
+
+/* Mobile Sleep-Wake Pause Overlay */
+.mobile-pause-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  text-align: center;
+  background: rgba(10, 6, 4, 0.94);
+  backdrop-filter: blur(6px);
+}
+
+.mobile-pause-card {
+  max-width: 390px;
+  width: 100%;
+  padding: 22px 20px;
+  border-radius: 14px;
+  background: linear-gradient(160deg, var(--parchment-light), var(--parchment-dark));
+  color: var(--ink-dark);
+  border: 2.5px solid var(--brass-bright);
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  align-items: center;
+}
+
+.pause-icon-ring {
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 24px;
+  color: #fde047;
+  background: radial-gradient(circle at 40% 35%, #5b2016, #240d09);
+  border: 2px solid var(--brass-mid);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+}
+
+.pause-stage-pill {
+  padding: 0.22em 0.75em;
+  border-radius: 999px;
+  font-size: 0.8em;
+  font-weight: 800;
+  color: #fff6d1;
+  background: #472817;
+  border: 1px solid var(--brass-mid);
+}
+
+.pause-resume-btn {
+  width: 100%;
+  padding: 0.78em 1em;
+  font-size: 0.98em;
+  font-weight: 900;
+  box-shadow: 0 5px 0 #4d100a, 0 8px 18px rgba(0, 0, 0, 0.52), inset 0 2px 0 rgba(255, 255, 255, 0.35);
+}
+
+.pause-resume-btn:active:not(:disabled) {
+  transform: translateY(3px);
+  box-shadow: 0 2px 0 #4d100a, 0 3px 8px rgba(0, 0, 0, 0.45);
 }
 
 ::-webkit-scrollbar {

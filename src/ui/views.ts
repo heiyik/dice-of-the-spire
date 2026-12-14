@@ -12,6 +12,7 @@ import {
   POKER_HAND_ORDER,
   POKER_HANDS,
   STAGES_PER_ACT,
+  createStarterFace,
 } from '../engine/constants';
 import { getStageModifier } from '../engine/catalog/modifiers';
 import {
@@ -40,8 +41,10 @@ import type {
   EnemyIntent,
   EquipmentItem,
   EventState,
+  HeroClassId,
   RouteNodeType,
   RunState,
+  SuitColor,
 } from '../engine/types';
 import { renderHeroSpriteHtml } from '../assets/heroSprites';
 import { renderPixelStatusIconHtml } from '../assets/iconSprites';
@@ -50,7 +53,6 @@ import {
   getConsumableEffectChips,
   getEquipmentEffectChips,
   getFaceEffectChips,
-  getHeroClassChips,
   renderEffectChipsHtml,
 } from './effectChips';
 import { renderEnemySvg } from './enemySvg';
@@ -79,13 +81,6 @@ const ROUTE_ICON: Record<RouteNodeType, string> = {
   boss: '👑',
 };
 
-const SUIT_BG_HEX: Record<string, string> = {
-  ruby: '#c72c32',
-  sapphire: '#1e63b8',
-  emerald: '#1a8b52',
-  topaz: '#d49017',
-};
-
 function renderHpArmorBarHtml(
   trackClass: string,
   hp: number,
@@ -105,19 +100,35 @@ function renderHpArmorBarHtml(
   `;
 }
 
-export function renderRotateOverlayHtml(dismissed: boolean): string {
-  if (dismissed) return '';
+export function renderRotateOverlayHtml(showPortraitLock = false): string {
   return `
-    <div class="rotate-overlay active" role="dialog" aria-modal="true">
+    <div class="rotate-overlay ${showPortraitLock ? 'active' : ''}" role="dialog" aria-modal="true">
       <div class="rotate-card">
-        <div class="rotate-icon">📱</div>
+        <div class="rotate-icon" aria-hidden="true">📱</div>
         <h2>${escapeHtml(t('common.rotate_title'))}</h2>
         <p style="font-size:0.9em;line-height:1.5">${escapeHtml(t('common.rotate_desc'))}</p>
-        <button class="crimson-btn" style="width:100%;padding:0.7em 1em" data-action="enter-landscape-fs">
+        <button type="button" class="crimson-btn" style="width:100%;padding:0.7em 1em" data-action="enter-landscape-fs">
           ${escapeHtml(t('common.enter_landscape_fs'))}
         </button>
-        <button class="ghost-btn" style="color:var(--ink-dark);background:rgba(38,24,15,0.1)" data-action="dismiss-rotate">
-          ${escapeHtml(t('common.rotate_bypass'))}
+      </div>
+    </div>
+  `;
+}
+
+export function renderMobilePauseOverlayHtml(stage: number | null): string {
+  const stageBadge =
+    stage !== null
+      ? `<div class="pause-stage-pill">${escapeHtml(t('common.pause_stage_badge', { stage }))}</div>`
+      : '';
+  return `
+    <div class="mobile-pause-overlay active" role="dialog" aria-modal="true">
+      <div class="mobile-pause-card">
+        <div class="pause-icon-ring" aria-hidden="true">⏸</div>
+        <h2>${escapeHtml(t('common.pause_title'))}</h2>
+        ${stageBadge}
+        <p style="font-size:0.88em;line-height:1.5">${escapeHtml(t('common.pause_desc'))}</p>
+        <button type="button" class="crimson-btn pause-resume-btn" data-action="resume-mobile-pause">
+          ${escapeHtml(t('common.pause_resume_btn'))}
         </button>
       </div>
     </div>
@@ -166,7 +177,20 @@ export function renderTitleBodyHtml(savedStage: number | null, muted: boolean, s
   `;
 }
 
-export function renderClassSelectHtml(muted: boolean, showFsPrompt = false): string {
+function buildClassPreviewDieFace(classId: HeroClassId, faceIdx: number): DieFace {
+  const pf = HERO_CLASSES[classId].previewFaces[faceIdx];
+  return createStarterFace(0, faceIdx, pf?.suit, {
+    rank: pf?.rank ?? ((faceIdx + 1) as 1 | 2 | 3 | 4 | 5 | 6),
+    isShield: Boolean(pf?.isShield),
+  });
+}
+
+export function renderClassSelectHtml(
+  muted: boolean,
+  showFsPrompt = false,
+  selectedClass: HeroClassId = 'warrior',
+  inspectedFaceKey: string | null = null,
+): string {
   const locale = getLocale();
   const langLabel = locale === 'zh-TW' ? 'EN' : '繁中';
   return `
@@ -186,17 +210,30 @@ export function renderClassSelectHtml(muted: boolean, showFsPrompt = false): str
       <div class="class-card-grid">
         ${HERO_CLASS_LIST.map((cls) => {
           const facesHtml = cls.previewFaces
-            .map((pf) => {
-              if (pf.isShield) {
-                return `<span class="class-mini-face is-shield">${pf.rank}🛡</span>`;
-              }
-              const bg = SUIT_BG_HEX[pf.suit ?? 'ruby'] ?? '#c72c32';
-              return `<span class="class-mini-face" style="background:${bg}">${pf.rank}</span>`;
+            .map((pf, idx) => {
+              const face = buildClassPreviewDieFace(cls.id, idx);
+              const key = `${cls.id}:${idx}`;
+              const suitClass = pf.isShield ? 'is-shield' : `suit-${pf.suit ?? 'ruby'}`;
+              const pipTag = pf.isShield ? `${pf.rank}🛡` : String(pf.rank);
+              return `
+                <button
+                  type="button"
+                  class="class-die-face-btn ${suitClass} ${inspectedFaceKey === key ? 'is-inspected' : ''}"
+                  data-class-preview-face="${key}"
+                  aria-label="${escapeHtml(t(cls.nameKey))} #${idx + 1}"
+                >
+                  <span class="class-die-cube">
+                    <img class="class-die-face-img" src="${renderFaceToDataUrl(face)}" alt="" />
+                    <span class="class-die-pip-tag">${pipTag}</span>
+                  </span>
+                </button>
+              `;
             })
             .join('');
-          const chipsHtml = renderEffectChipsHtml(getHeroClassChips(cls.id, locale));
+          const isSelected = selectedClass === cls.id;
           return `
-            <div class="parchment-panel class-card" style="--class-accent:${cls.accentColor}">
+            <div class="parchment-panel class-card class-theme-${cls.id} ${isSelected ? 'is-selected' : ''}" data-focus-class="${cls.id}" style="--class-accent:${cls.accentColor}">
+              <span class="class-selected-pill">✦ ${escapeHtml(t('class.selected_badge'))}</span>
               <div class="class-card-head">
                 <span class="class-emblem">${renderHeroSpriteHtml(cls.id, 'full')}</span>
                 <div style="min-width:0;text-align:left">
@@ -204,10 +241,15 @@ export function renderClassSelectHtml(muted: boolean, showFsPrompt = false): str
                   <div class="class-card-desc">${escapeHtml(t(cls.descKey))}</div>
                 </div>
               </div>
-              <div class="class-preview-faces">${facesHtml}</div>
-              ${chipsHtml}
-              <button class="crimson-btn class-start-btn" data-select-class="${cls.id}">
-                ⚔ ${escapeHtml(t('class.start_btn'))} (${escapeHtml(t(cls.nameKey))})
+              <div class="class-dice-showcase">
+                <div class="class-dice-showcase-hd">
+                  <span>🎲 ${escapeHtml(t('class.dice_showcase_title'))}</span>
+                  <span class="class-dice-hint">🔍 ${escapeHtml(t('class.dice_inspect_hint'))}</span>
+                </div>
+                <div class="class-preview-faces">${facesHtml}</div>
+              </div>
+              <button type="button" class="class-start-btn class-btn-${cls.id}" data-select-class="${cls.id}">
+                <span class="class-start-btn-inner">⚔ ${escapeHtml(t('class.start_btn'))} · ${escapeHtml(t(cls.nameKey))}</span>
               </button>
             </div>
           `;
@@ -1581,6 +1623,58 @@ export function renderFaceHoldTooltipHtml(face: DieFace): string {
       ${renderEffectChipsHtml(getFaceEffectChips(face, locale))}
       <p style="font-size:0.88em;line-height:1.45">${escapeHtml(t(face.descKey))}</p>
       ${face.drawbackKey ? `<div class="drawback-box">${escapeHtml(t('common.drawback_prefix'))}${escapeHtml(t(face.drawbackKey))}</div>` : ''}
+    </div>
+  `;
+}
+
+export function renderClassPreviewFaceTooltipHtml(classId: HeroClassId, faceIdx: number): string {
+  const cls = HERO_CLASSES[classId];
+  const pf = cls?.previewFaces[faceIdx];
+  if (!pf) return '';
+  const face = createStarterFace(0, faceIdx, pf.suit, {
+    rank: pf.rank,
+    isShield: Boolean(pf.isShield),
+  });
+  const suit: SuitColor = pf.suit ?? 'ruby';
+  const suitLabel = t(`suit.${suit}`);
+  const suitIconMap: Record<SuitColor, string> = {
+    ruby: '🔥',
+    sapphire: '💧',
+    emerald: '🌿',
+    topaz: '✨',
+  };
+  const counterIconMap: Record<SuitColor, string> = {
+    ruby: '🌿',
+    sapphire: '🔥',
+    emerald: '💧',
+    topaz: '💀',
+  };
+  const title = pf.isShield
+    ? t('class.face_tip.shield_title', { rank: pf.rank })
+    : t('class.face_tip.suit_title', { suit: suitLabel, rank: pf.rank });
+  const desc = pf.isShield
+    ? t('class.face_tip.shield_desc', { rank: pf.rank })
+    : t('class.face_tip.elem_desc', { suit: suitLabel });
+  const ruleNote = t(`class.face_tip.${classId}_${pf.isShield ? 'shield' : 'color'}`);
+  const chips = pf.isShield
+    ? [
+        { label: `+${pf.rank}🛡`, kind: 'shield' as const },
+        { label: t('suit.silver'), kind: 'util' as const },
+      ]
+    : [
+        { label: `${suitIconMap[suit]} ${suitLabel}`, kind: 'elem' as const },
+        { label: `×${suit === 'topaz' ? '1.4' : '1.25'} ${counterIconMap[suit]}`, kind: 'dmg' as const },
+      ];
+
+  return `
+    <div class="parchment-panel hold-tooltip-card class-face-tooltip">
+      <div style="display:flex;align-items:center;gap:0.6em">
+        <img src="${renderFaceToDataUrl(face)}" alt="${escapeHtml(title)}" class="face-thumb" style="width:2.7em;height:2.7em" />
+        <h3 style="font-family:var(--font-serif);font-size:1.02em;line-height:1.25">${escapeHtml(title)}</h3>
+      </div>
+      ${renderEffectChipsHtml(chips)}
+      <p style="font-size:0.84em;line-height:1.45">${escapeHtml(desc)}</p>
+      <div class="class-face-rule-note">✦ ${escapeHtml(ruleNote)}</div>
     </div>
   `;
 }

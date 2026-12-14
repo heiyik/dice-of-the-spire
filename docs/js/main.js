@@ -62,6 +62,7 @@ import { t, toggleLocale } from './ui/i18n.js';
 import { AmbientBgController } from './ui/stageBackgrounds.js';
 import { playAttackVfx, playEnemyTurnVfx } from './ui/vfxOverlay.js';
 import {
+  renderClassPreviewFaceTooltipHtml,
   renderClassSelectHtml,
   renderCombatShellHtml,
   renderComboTableModalHtml,
@@ -78,6 +79,7 @@ import {
   renderFaceRewardHtml,
   renderHelpModalHtml,
   renderItemHoldTooltipHtml,
+  renderMobilePauseOverlayHtml,
   renderRestForgeModalHtml,
   renderRestHtml,
   renderRestSkillGrindModalHtml,
@@ -131,7 +133,13 @@ class GameApp {
           customPulseVersion = 0;
           selectedEnemyId                = null;
           altHandMenuOpen = false;
-          rotateDismissed = false;
+          mobileSleepPaused = false;
+          wasHiddenForSleep = false;
+          wasMobileFullscreen = false;
+          intentionalFsExit = false;
+          wakeOverlaySyncTimer                = null;
+          selectedHeroClass              = 'warrior';
+          inspectedClassFaceKey                = null;
           modal             = { kind: 'none' };
           combatWinTimer                = null;
           vfxTimer                = null;
@@ -185,7 +193,62 @@ class GameApp {
     window.addEventListener('pointerup', this.handleHoldPointerEnd);
     window.addEventListener('pointercancel', this.handleHoldPointerEnd);
     this.root.addEventListener('contextmenu', this.handleHoldContextMenu);
-    document.addEventListener('fullscreenchange', () => this.render(this.run === null));
+
+    const onFullscreenStateChange = () => {
+      if (this.isFullscreen()) {
+        if (this.isTouchMobile()) {
+          this.wasMobileFullscreen = true;
+        }
+        this.intentionalFsExit = false;
+      } else {
+        if (this.isTouchMobile() && this.wasMobileFullscreen && !this.intentionalFsExit) {
+          this.wasMobileFullscreen = false;
+          this.mobileSleepPaused = true;
+        }
+        this.intentionalFsExit = false;
+      }
+      this.updateMobileOverlays();
+      this.syncFullscreenButtons();
+    };
+    document.addEventListener('fullscreenchange', onFullscreenStateChange);
+    document.addEventListener('webkitfullscreenchange', onFullscreenStateChange);
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        this.wasHiddenForSleep = true;
+        this.clearItemHoldTimer();
+        this.clearHoldOverlay();
+      } else {
+        if (this.wasHiddenForSleep && this.isTouchMobile()) {
+          this.mobileSleepPaused = true;
+          this.updateMobileOverlays();
+          this.syncFullscreenButtons();
+        }
+        this.wasHiddenForSleep = false;
+      }
+    });
+
+    window.addEventListener('pagehide', () => {
+      this.wasHiddenForSleep = true;
+    });
+    window.addEventListener('pageshow', (e) => {
+      if ((e.persisted || this.wasHiddenForSleep) && this.isTouchMobile()) {
+        this.wasHiddenForSleep = false;
+        this.mobileSleepPaused = true;
+        this.updateMobileOverlays();
+        this.syncFullscreenButtons();
+      }
+    });
+
+    window.addEventListener('resize', () => this.updateMobileOverlays());
+    window.addEventListener('orientationchange', () => {
+      this.updateMobileOverlays();
+      window.setTimeout(() => this.updateMobileOverlays(), 220);
+    });
+    if (typeof screen !== 'undefined' && screen.orientation && typeof screen.orientation.addEventListener === 'function') {
+      screen.orientation.addEventListener('change', () => this.updateMobileOverlays());
+    }
+
     this.render(true);
   }
 
@@ -226,6 +289,10 @@ class GameApp {
     const statusKey = holdEl.dataset.statusTip;
     const statusVal = holdEl.dataset.statusVal ?? '';
 
+    if (holdEl.dataset.classPreviewFace) {
+      const [classId, idxStr] = holdEl.dataset.classPreviewFace.split(':');
+      return renderClassPreviewFaceTooltipHtml(classId               , Number(idxStr));
+    }
     if (eqId) {
       const eq = getEquipmentById(eqId);
       return renderItemHoldTooltipHtml(eq);
@@ -271,7 +338,7 @@ class GameApp {
     if (this.holdOverlayRoot && this.holdOverlayRoot.innerHTML !== '') return;
     const target = e.target               ;
     const holdEl = target.closest(
-      '[data-hold-equip], [data-hold-cons], [data-hold-face-id], [data-status-tip]',
+      '[data-hold-equip], [data-hold-cons], [data-hold-face-id], [data-status-tip], [data-class-preview-face]',
     )                      ;
     if (!holdEl || holdEl === this.activeHoverEl) return;
     const html = this.buildTooltipHtmlForEl(holdEl);
@@ -285,12 +352,18 @@ class GameApp {
     if (e.pointerType !== 'mouse' || !this.activeHoverEl) return;
     const related = e.relatedTarget                      ;
     if (related && this.activeHoverEl.contains(related)) return;
+    if (
+      this.inspectedClassFaceKey &&
+      this.activeHoverEl.dataset.classPreviewFace === this.inspectedClassFaceKey
+    ) {
+      return;
+    }
     this.clearHoverTooltip();
   };
 
           handleHoldContextMenu = (e            ) => {
     const target = e.target               ;
-    if (target.closest('[data-hold-equip], [data-hold-cons], [data-status-tip]')) {
+    if (target.closest('[data-hold-equip], [data-hold-cons], [data-status-tip], [data-class-preview-face]')) {
       e.preventDefault();
     }
   };
@@ -313,7 +386,7 @@ class GameApp {
     const target = e.target               ;
     if (target.closest('[data-buy-equip], [data-buy-cons], [data-reward-face-id], [data-boss-equip-id]')) return;
     const holdEl = target.closest(
-      '[data-hold-equip], [data-hold-cons], [data-hold-face-id], [data-status-tip]',
+      '[data-hold-equip], [data-hold-cons], [data-hold-face-id], [data-status-tip], [data-class-preview-face]',
     )                      ;
     if (!holdEl) return;
 
@@ -364,9 +437,50 @@ class GameApp {
     );
   }
 
+          isPortraitMobile()          {
+    if (!this.isTouchMobile()) return false;
+    const vw = window.visualViewport?.width ?? window.innerWidth;
+    const vh = window.visualViewport?.height ?? window.innerHeight;
+    return vh > vw;
+  }
+
           isFullscreen()          {
     const doc = document                                                           ;
     return Boolean(document.fullscreenElement || doc.webkitFullscreenElement);
+  }
+
+          updateMobileOverlays() {
+    if (!this.rotateRoot) return;
+    const portraitLocked = this.isPortraitMobile();
+    this.rotateRoot.innerHTML =
+      renderRotateOverlayHtml(portraitLocked) +
+      (this.mobileSleepPaused ? renderMobilePauseOverlayHtml(this.run?.stage ?? null) : '');
+  }
+
+          syncFullscreenButtons() {
+    const showFsHighlight = this.isTouchMobile() && !this.isFullscreen();
+    if (this.run) {
+      this.hudRoot.innerHTML = renderTopHudHtml(this.run, soundEngine.isMuted(), showFsHighlight);
+      return;
+    }
+    const stageFsBtn = this.stageBody?.querySelector('[data-action="enter-landscape-fs"]')                      ;
+    if (stageFsBtn) {
+      stageFsBtn.style.display = showFsHighlight ? '' : 'none';
+    }
+  }
+
+          syncClassSelectionDom() {
+    if (!this.stageBody) return;
+    const cards = this.stageBody.querySelectorAll('.class-card[data-focus-class]');
+    cards.forEach((el) => {
+      const clsId = (el               ).dataset.focusClass;
+      el.classList.toggle('is-selected', clsId === this.selectedHeroClass);
+    });
+    const dieBtns = this.stageBody.querySelectorAll('.class-die-face-btn[data-class-preview-face]');
+    dieBtns.forEach((el) => {
+      const key = (el               ).dataset.classPreviewFace;
+      el.classList.toggle('is-inspected', Boolean(this.inspectedClassFaceKey && key === this.inspectedClassFaceKey));
+    });
   }
 
           async enterMobileLandscapeFullscreen() {
@@ -376,7 +490,11 @@ class GameApp {
        ;
       if (!this.isFullscreen()) {
         if (el.requestFullscreen) {
-          await el.requestFullscreen();
+          try {
+            await el.requestFullscreen({ navigationUI: 'hide' }                     );
+          } catch {
+            await el.requestFullscreen();
+          }
         } else if (el.webkitRequestFullscreen) {
           await el.webkitRequestFullscreen();
         }
@@ -389,10 +507,26 @@ class GameApp {
                                             
        ;
       if (orient && typeof orient.lock === 'function') {
-        await orient.lock('landscape');
+        try {
+          await orient.lock('landscape');
+        } catch {
+          await orient.lock('landscape-primary');
+        }
       }
     } catch {
       // Orientation lock only works on supported browsers (e.g., Android Chrome fullscreen)
+    } finally {
+      window.scrollTo?.(0, 1);
+      this.updateMobileOverlays();
+      this.syncFullscreenButtons();
+      if (this.wakeOverlaySyncTimer !== null) {
+        window.clearTimeout(this.wakeOverlaySyncTimer);
+      }
+      this.wakeOverlaySyncTimer = window.setTimeout(() => {
+        this.wakeOverlaySyncTimer = null;
+        this.updateMobileOverlays();
+        this.syncFullscreenButtons();
+      }, 260);
     }
   }
 
@@ -469,7 +603,7 @@ class GameApp {
   }
 
           render(forceShellRebuild = false) {
-    this.rotateRoot.innerHTML = renderRotateOverlayHtml(this.rotateDismissed);
+    this.updateMobileOverlays();
     const muted = soundEngine.isMuted();
     const showFsHighlight = this.isTouchMobile() && !this.isFullscreen();
 
@@ -484,7 +618,12 @@ class GameApp {
       if (this.mountedPhase !== desiredPhase || forceShellRebuild) {
         this.destroy3DControllers();
         if (this.titleView === 'class_select') {
-          this.stageBody.innerHTML = renderClassSelectHtml(muted, showFsHighlight);
+          this.stageBody.innerHTML = renderClassSelectHtml(
+            muted,
+            showFsHighlight,
+            this.selectedHeroClass,
+            this.inspectedClassFaceKey,
+          );
         } else {
           this.stageBody.innerHTML = renderTitleBodyHtml(this.savedRun?.stage ?? null, muted, showFsHighlight);
           const host = document.getElementById('showcase-3d-host');
@@ -693,6 +832,11 @@ class GameApp {
     }
 
     const target = e.target               ;
+    if (this.inspectedClassFaceKey && !target.closest('[data-class-preview-face]')) {
+      this.inspectedClassFaceKey = null;
+      this.syncClassSelectionDom();
+      this.clearHoverTooltip();
+    }
 
     // 1. Check specific data attributes via closest()
     const actionEl = target.closest('[data-action]')                      ;
@@ -706,16 +850,18 @@ class GameApp {
         }
       }
 
-      if (action === 'enter-landscape-fs') {
-        this.rotateDismissed = true;
-        this.rotateRoot.innerHTML = '';
+      if (action === 'resume-mobile-pause') {
+        this.mobileSleepPaused = false;
+        this.wasHiddenForSleep = false;
+        soundEngine.diceSelect(true);
         void this.enterMobileLandscapeFullscreen();
+        this.updateMobileOverlays();
         return;
       }
 
-      if (action === 'dismiss-rotate') {
-        this.rotateDismissed = true;
-        this.rotateRoot.innerHTML = '';
+      if (action === 'enter-landscape-fs') {
+        void this.enterMobileLandscapeFullscreen();
+        this.updateMobileOverlays();
         return;
       }
 
@@ -737,6 +883,7 @@ class GameApp {
         if (!this.isFullscreen()) {
           void this.enterMobileLandscapeFullscreen();
         } else {
+          this.intentionalFsExit = true;
           try {
             void document.exitFullscreen?.();
           } catch {
@@ -764,6 +911,7 @@ class GameApp {
         }
         this.cancelPendingCombatTimers();
         this.clearHoldOverlay();
+        this.inspectedClassFaceKey = null;
         this.modal = { kind: 'none' };
         this.titleView = 'class_select';
         this.render(true);
@@ -771,6 +919,8 @@ class GameApp {
       }
 
       if (action === 'back-title') {
+        this.inspectedClassFaceKey = null;
+        this.clearHoverTooltip();
         this.titleView = 'title';
         this.render(true);
         return;
@@ -782,6 +932,7 @@ class GameApp {
         }
         this.cancelPendingCombatTimers();
         this.clearHoldOverlay();
+        this.inspectedClassFaceKey = null;
         clearSavedRun();
         this.savedRun = null;
         this.run = null;
@@ -799,6 +950,7 @@ class GameApp {
         }
         this.cancelPendingCombatTimers();
         this.clearHoldOverlay();
+        this.inspectedClassFaceKey = null;
         this.altHandMenuOpen = false;
         this.rollVersion += 1;
         this.setRun(this.savedRun, true);
@@ -1049,12 +1201,36 @@ class GameApp {
       }
     }
 
+    const previewFaceEl = target.closest('[data-class-preview-face]')                      ;
+    if (previewFaceEl && !this.run && this.titleView === 'class_select') {
+      const key = previewFaceEl.dataset.classPreviewFace ;
+      const [clsId] = key.split(':')                         ;
+      this.selectedHeroClass = clsId;
+      this.inspectedClassFaceKey = this.inspectedClassFaceKey === key ? null : key;
+      this.syncClassSelectionDom();
+      if (this.inspectedClassFaceKey) {
+        const html = this.buildTooltipHtmlForEl(previewFaceEl);
+        if (html) {
+          this.activeHoverEl = previewFaceEl;
+          this.hoverTooltipRoot.innerHTML = html;
+          this.positionHoverTooltip(previewFaceEl);
+          soundEngine.diceSelect(true);
+        }
+      } else {
+        this.clearHoverTooltip();
+      }
+      return;
+    }
+
     const selectClassEl = target.closest('[data-select-class]')                      ;
     if (selectClassEl) {
+      this.inspectedClassFaceKey = null;
+      this.clearHoverTooltip();
       if (this.isTouchMobile()) {
         void this.enterMobileLandscapeFullscreen();
       }
       const heroClass = selectClassEl.dataset.selectClass               ;
+      this.selectedHeroClass = heroClass;
       this.cancelPendingCombatTimers();
       this.clearHoldOverlay();
       clearSavedRun();
@@ -1065,6 +1241,17 @@ class GameApp {
       this.rollVersion += 1;
       soundEngine.diceRoll();
       this.setRun(createNewRun(Date.now(), heroClass), true);
+      return;
+    }
+
+    const focusClassEl = target.closest('[data-focus-class]')                      ;
+    if (focusClassEl && !this.run && this.titleView === 'class_select') {
+      const clsId = focusClassEl.dataset.focusClass               ;
+      if (this.selectedHeroClass !== clsId) {
+        this.selectedHeroClass = clsId;
+        this.syncClassSelectionDom();
+        soundEngine.diceSelect(true);
+      }
       return;
     }
 
